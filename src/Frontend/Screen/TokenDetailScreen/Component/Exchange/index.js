@@ -207,6 +207,7 @@ const Exchange = ({ _this }) => {
   // and the price-impact derived from them stay fresh while the swap is open.
   const { data: priceTokenOutByAPI } = useGetTokenPrice(chainIdOut, tokenOut?.address || tokenOut?.contractAddress, { refetchInterval: 10000 })
   const { data: priceTokenInByAPI } = useGetTokenPrice(tokenIn?.chainId, tokenIn?.contractAddress, { refetchInterval: 10000 })
+  const { data: priceTokenNativeByAPI } = useGetTokenPrice(tokenIn?.chainId, zeroAddress, { refetchInterval: 10000 })
   const { activeAccount, blockchainListRedux } = useSelector(s => s)
   const { account } = activeAccount
 
@@ -1136,7 +1137,7 @@ const Exchange = ({ _this }) => {
     // rate + symbol and formats it for display.
     // Uses priceTokenIn (our price API) to stay consistent with the rest of the screen.
     const convert2USDFeeGas = () => {
-      return BigNumber(feeGas).multipliedBy(priceTokenIn || '1').toFixed()
+      return BigNumber(feeGas).multipliedBy(priceTokenNativeByAPI || priceTokenIn || '1').toFixed()
     }
 
     return (

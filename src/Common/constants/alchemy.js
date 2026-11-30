@@ -1,4 +1,4 @@
-import { abstract, apeChain, arbitrum, avalanche, base, berachain, blast, bsc, celo, gnosis, ink, lens, linea, mainnet, optimism, polygon, ronin, rootstock, scroll, shape, soneium, unichain, worldchain, zksync, zora } from 'viem/chains'
+import { abstract, apeChain, arbitrum, avalanche, base, berachain, bsc, celo, gnosis, ink, lens, linea, mainnet, optimism, polygon, ronin, rootstock, scroll, shape, soneium, unichain, worldchain, zksync, zora } from 'viem/chains'
 
 export const ALCHEMY_ENDPOINT = {
   // chain common
@@ -39,6 +39,5 @@ export const ALCHEMY_ENDPOINT = {
   // re-add it unless Alchemy actually runs a Genesys node.
   42018: 'mythos-mainnet',
   [zora.id]: 'zora-mainnet',
-  [blast.id]: 'blast-mainnet',
   [apeChain.id]: 'apechain-mainnet'
 }

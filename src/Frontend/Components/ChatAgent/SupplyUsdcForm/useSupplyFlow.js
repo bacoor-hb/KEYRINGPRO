@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { ethers } from 'ethers'
-import { getRpcUrlByChain } from 'common/function'
+import { getRpcUrlByChain, formatWeb3Error } from 'common/function'
 import I18n, { resolveLocale } from 'assets/Lang'
 import AllChainServices from 'controller/AllChainServices'
 import { resolvePrivateKey } from 'frontend/Hooks/useSendTx'
@@ -83,9 +83,6 @@ const waitForReceipt = async (hash, chainId, timeout = 180000) => {
   const receipt = await provider.waitForTransaction(hash, 1, timeout)
   return { ok: receipt?.status === 1, receipt: receipt || null }
 }
-
-const errText = (err, fallback) =>
-  err?.shortMessage || err?.details || err?.message || (typeof err === 'string' ? err : '') || fallback
 
 const isEvmAddress = (value) => /^0x[0-9a-fA-F]{40}$/.test(String(value || '').trim())
 
@@ -472,7 +469,7 @@ export default function useSupplyFlow ({
       })
       onResult?.({ success: true, txHash: sHash })
     } catch (err) {
-      fail(errText(err, tr('txFailed', language)))
+      fail(formatWeb3Error(err, tr('txFailed', language)))
     } finally {
       // Drop the borrowed key as soon as this run is over, success or failure. It
       // is a plaintext private key held only to save the user extra scans, so its

@@ -1,5 +1,5 @@
 import { ALCHEMY_ENDPOINT } from 'common/constants/alchemy'
-import { SUPPORTED_CHAINS_BY_SERVICE_MORALIS } from 'common/constants/chain'
+import { getMoralisChains } from 'common/balanceServiceChains'
 import { REACT_QUERY_KEY } from 'common/constants/reactQuery'
 import { lowerCase } from 'common/function'
 import { Colors } from 'common/styles'
@@ -27,7 +27,7 @@ const countSentViaAlchemy = (chainId, address, addressTo) =>
 // No counterparty filter on this API, so the recent history has to be pulled and
 // filtered here. Kept for the chains Alchemy has no node for.
 const countSentViaMoralis = async (chainId, address, addressTo) => {
-  const history = await MoralisService.getFullTxHistoryOfWalletByChain(address, SUPPORTED_CHAINS_BY_SERVICE_MORALIS[chainId])
+  const history = await MoralisService.getFullTxHistoryOfWalletByChain(address, getMoralisChains()[chainId])
 
   return history.filter((tx) => MORALIS_TRANSFER_FIELDS.some(
     (field) => (tx?.[field] || []).some(
@@ -41,7 +41,9 @@ const countSentViaMoralis = async (chainId, address, addressTo) => {
 export const sentHistorySourcesFor = (chainId) => {
   const sources = []
   if (ALCHEMY_ENDPOINT[chainId]) sources.push(countSentViaAlchemy)
-  if (SUPPORTED_CHAINS_BY_SERVICE_MORALIS[chainId]) sources.push(countSentViaMoralis)
+  if (getMoralisChains()[chainId]) {
+    sources.push(countSentViaMoralis)
+  }
   return sources
 }
 
@@ -99,6 +101,11 @@ const typeColorTextStatusAddressTo = {
 
 }
 
+// Query key of the sent-count for one sender → recipient pair on one chain. Exported
+// so the Send flow can bump the cached count after a successful send (see SendToken).
+export const getSentHistoryQueryKey = (address, addressTo, chain) =>
+  [REACT_QUERY_KEY.getRecipientSentHistory, address?.toLowerCase(), addressTo?.toLowerCase(), chain]
+
 const useGetTokensLatestTransactions = (address, addressTo, isAddressErr, errMessage, chain, isContractAddressTo) => {
   address = address?.toLowerCase()
   addressTo = addressTo?.toLowerCase()
@@ -108,13 +115,13 @@ const useGetTokensLatestTransactions = (address, addressTo, isAddressErr, errMes
   // waiting on the caller's isContract lookup: the two run in parallel and the
   // contract verdict only suppresses the banner below.
   const { data: sentCount, isLoading, refetch } = useQuery(
-    [REACT_QUERY_KEY.getRecipientSentHistory, address, addressTo, chain],
+    getSentHistoryQueryKey(address, addressTo, chain),
     getSentCount,
     {
       enabled: isAddress(address) && isAddress(addressTo) && !!chain && !isAddressErr,
-      // "A has sent to B" only ever flips false -> true, so an answer never goes
-      // stale within a session. This replaces a 15s refetch loop that re-pulled the
-      // wallet's ENTIRE Moralis history on a timer.
+      // "A has sent to B" only ever flips false -> true, and a send from this app
+      // bumps the cached count itself (getSentHistoryQueryKey), so the answer never
+      // needs a refetch within a session.
       staleTime: Infinity,
       cacheTime: 1000 * 60 * 60,
       // The sources already fall back to each other; retrying on top of that only

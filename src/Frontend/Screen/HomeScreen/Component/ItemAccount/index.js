@@ -22,8 +22,20 @@ import AvatarAccount from 'frontend/Components/UI/AvatarAccount'
 import { ACCOUNT_TYPE } from 'common/constants/account'
 import ReduxService from 'common/redux'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
+import { useAccount7702 } from 'frontend/Hooks/useListAccount7702'
+import { useKeyringOneNotificationStatus, useKeyringOneOrders } from 'frontend/Hooks/useKeyringOneTrading'
+import { KEYRING_ONE_ORDER_STATUS } from 'common/constants/keyringOne'
+import { requestNotificationPermissionOnce } from 'common/notificationPermission'
+import { useOnAppStateChange } from 'frontend/Hooks/useOnAppStateChange'
 
-const ItemAccount = ({ indexAccount, accountData }) => {
+// Shortest gap between two KEYRING ONE checks (status, order list) of an account on Home.
+const KEYRING_ONE_RECHECK_MIN_MS = 5 * 1000
+// Tapping "Limit order": loading shows only when the status check takes longer than this.
+const KEYRING_ONE_LOADER_DELAY_MS = 500
+// Longest wait for that check; past it the list screen opens and checks by itself.
+const KEYRING_ONE_TAP_CHECK_TIMEOUT_MS = 5 * 1000
+
+const ItemAccount = ({ indexAccount, accountData, onOpen7702Caution, onKeyringOneUnlinked }) => {
   const dispatch = useDispatch()
   // `activeAccount` is deliberately NOT subscribed to. Nothing in this render
   // depends on it — it is only read at mount (initial expand state) and at press
@@ -152,6 +164,189 @@ const ItemAccount = ({ indexAccount, accountData }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFocused, isShow, address, accountData?.chain, activeEvmChainIds, isTokenLoading])
 
+  // EIP-7702 check — same gate as the balance refresh: only the expanded (open)
+  // EVM row, while Home is focused: full check the first time the account is
+  // shown in this app launch, never again until restart (only a chain enabled
+  // while shown is checked). Result lands in account7702Redux.
+  // `needCaution` = delegated on a chain the user hasn't acknowledged: the box
+  // turns red and every option opens the Caution drawer first. "I understood"
+  // (persisted) or reverting every chain turns it back to normal.
+  // View-only accounts are excluded: never checked, never red, never gated
+  // (`needCaution` forced false even if an old persisted entry exists).
+  const isViewOnly = accountData?.accountType === ACCOUNT_TYPE.VIEW_ONLY
+  const enableCheck7702 = isFocused && isShow && accountData?.chain === STANDARD_CHAIN.Evm
+  const { needCaution: needCaution7702 } = useAccount7702(address, { enabled: enableCheck7702 })
+  const needCaution = needCaution7702 && !isViewOnly
+
+  // KEYRING ONE trading: the "Limit order" row shows for an account connected to KEYRING ONE —
+  // registered on this device, or on another one (the list screen then offers "Reconnect").
+  // Checked when the row is open; only signing accounts can register.
+  const canSign = accountData?.accountType === ACCOUNT_TYPE.COLD || accountData?.accountType === ACCOUNT_TYPE.HOT
+  const isKeyringOneCheckEnabled = enableCheck7702 && canSign
+  const {
+    data: keyringOneStatus,
+    dataUpdatedAt: keyringOneStatusAt,
+    refetch: refetchKeyringOneStatus
+  } = useKeyringOneNotificationStatus(address, { enabled: isKeyringOneCheckEnabled })
+  // Re-check when Home is shown / the app comes back, so an unlinked account loses its row.
+  const refreshKeyringOneStatus = () => {
+    if (!isKeyringOneCheckEnabled || Date.now() - keyringOneStatusAt < KEYRING_ONE_RECHECK_MIN_MS) {
+      return
+    }
+    refetchKeyringOneStatus()
+  }
+  useEffect(() => {
+    if (isFocused) {
+      refreshKeyringOneStatus()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFocused, isKeyringOneCheckEnabled])
+  // Only a real return from the background (not Face ID / system dialogs, which pass through
+  // 'inactive').
+  const wentBackgroundRef = useRef(false)
+  useOnAppStateChange((state) => {
+    if (state === 'background') {
+      wentBackgroundRef.current = true
+    } else if (state === 'active' && wentBackgroundRef.current) {
+      wentBackgroundRef.current = false
+      if (isFocused) {
+        refreshKeyringOneStatus()
+      }
+    }
+  })
+  // The query still returns the cached status while disabled: a view-only account must not
+  // show the row from a status saved for the same address.
+  const isKeyringOneRegistered = canSign && !!keyringOneStatus?.registered
+  const isKeyringOneConnected = canSign && !!keyringOneStatus?.connected
+  // Mounted with the account row, box open or closed: a list reload reaches it either way.
+  const {
+    data: keyringOneOrders,
+    dataUpdatedAt: keyringOneOrdersAt,
+    refetch: refetchKeyringOneOrders
+  } = useKeyringOneOrders(address, { enabled: isKeyringOneConnected })
+  const keyringOneOrderCount = keyringOneOrders?.length || 0
+  // A filled order stays in the list until it is withdrawn on the KEYRING ONE web.
+  const hasKeyringOneFilledOrder = !!keyringOneOrders?.some((order) => order.status === KEYRING_ONE_ORDER_STATUS.FILLED)
+
+  // Tapping "Limit order": fresh status first, so an unlinked account gets a toast on Home.
+  const [showKeyringOneLoader, setShowKeyringOneLoader] = useState(false)
+  const keyringOneCheckingRef = useRef(false)
+  const isFocusedRef = useRef(isFocused)
+  isFocusedRef.current = isFocused
+
+  /**
+   * Status of this account from a check of the last 5 s, else a new one.
+   * @returns {Promise<?{ registered: boolean, connected: boolean }>} null on error / timeout
+   */
+  const getFreshKeyringOneStatus = async () => {
+    if (Date.now() - keyringOneStatusAt < KEYRING_ONE_RECHECK_MIN_MS) {
+      return keyringOneStatus
+    }
+    let timer
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), KEYRING_ONE_TAP_CHECK_TIMEOUT_MS)
+    })
+    const check = refetchKeyringOneStatus().then((result) => (result.isSuccess ? result.data : null))
+    const status = await Promise.race([check, timeout])
+    clearTimeout(timer)
+    return status
+  }
+
+  /** Load the order list again (count, filled badge) once the status says the account is still connected. */
+  const refreshKeyringOneOrders = async () => {
+    if (!isKeyringOneConnected || Date.now() - keyringOneOrdersAt < KEYRING_ONE_RECHECK_MIN_MS) {
+      return
+    }
+    const status = await getFreshKeyringOneStatus()
+    if (status?.connected === false) {
+      return
+    }
+    refetchKeyringOneOrders()
+  }
+
+  // Box opened by the user (not on mount: the list loads by itself then).
+  const wasShownRef = useRef(isShow)
+  useEffect(() => {
+    const isOpened = isShow && !wasShownRef.current
+    wasShownRef.current = isShow
+    if (isOpened) {
+      refreshKeyringOneOrders()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isShow])
+
+  /** Open the limit order list, or show a toast when the account is unlinked. */
+  const openKeyringOneLimitOrder = async () => {
+    if (keyringOneCheckingRef.current) {
+      return
+    }
+    keyringOneCheckingRef.current = true
+    const loaderTimer = setTimeout(() => setShowKeyringOneLoader(true), KEYRING_ONE_LOADER_DELAY_MS)
+    const status = await getFreshKeyringOneStatus()
+    clearTimeout(loaderTimer)
+    setShowKeyringOneLoader(false)
+    keyringOneCheckingRef.current = false
+
+    // The user left Home while waiting.
+    if (!isFocusedRef.current) {
+      return
+    }
+    // Unlinked: the row also goes away (same query as the status above).
+    if (status?.connected === false) {
+      onKeyringOneUnlinked?.()
+    } else {
+      handleRoutePage(NAME_SCREEN.keyringOneLimitOrder)
+    }
+  }
+
+  /** Right side of the "Limit order" row: loading while a slow check runs, else the order count. */
+  const renderKeyringOneRight = () => {
+    if (showKeyringOneLoader) {
+      return <MyDotsLoading source={images.threeDotsWhiteLoading} />
+    }
+    if (keyringOneOrderCount > 0) {
+      return (
+        <MyText className='text-low'>
+          {keyringOneOrderCount}
+        </MyText>
+      )
+    }
+    return null
+  }
+
+  /** Icon of the "Limit order" row: a filled badge in the corner (like the view-only badge) while an order is filled. */
+  const renderKeyringOneIcon = () => (
+    <View style={styles.keyringOneIcon}>
+      <MyIcon
+        uri={images.UIV2.icons.keyringOneLogo}
+        variant='medium'
+      />
+      {hasKeyringOneFilledOrder && (
+        <View style={styles.keyringOneFilledBadge}>
+          <MyIcon
+            uri={images.UIV2.icons.successDark}
+            variant='small'
+          />
+        </View>
+      )}
+    </View>
+  )
+
+  // Registered without the notification permission (e.g. registered again automatically
+  // after a reinstall) → trade notifications would never show: ask once per app run.
+  useEffect(() => {
+    if (isFocused && isKeyringOneRegistered) requestNotificationPermissionOnce()
+  }, [isFocused, isKeyringOneRegistered])
+
+  // Gate an option's action behind the 7702 caution ("I understood" only dismisses it).
+  const withCaution7702 = (action) => () => {
+    if (needCaution && onOpen7702Caution) {
+      onOpen7702Caution(accountData)
+      return
+    }
+    action()
+  }
+
   const handleRoutePage = (screenName) => {
     ReduxService.setActiveAccount(accountData)
     NavigationActions.navigate(screenName, { indexAccount })
@@ -191,10 +386,7 @@ const ItemAccount = ({ indexAccount, accountData }) => {
                 numberOfLines={1}
                 style={styles.tokenBalance} />
             ),
-          onPress: () => {
-            ReduxService.setActiveAccount(accountData)
-            NavigationActions.navigate(NAME_SCREEN.tokenList, { address: accountData?.address })
-          }
+          onPress: () => handleRoutePage(NAME_SCREEN.tokenList)
         }
       )
       if (accountData.accountType === ACCOUNT_TYPE.COLD || accountData.accountType === ACCOUNT_TYPE.HOT) {
@@ -223,10 +415,19 @@ const ItemAccount = ({ indexAccount, accountData }) => {
           onPress: () => handleRoutePage(NAME_SCREEN.receivedHistory)
         }
       ])
+
+      if (isKeyringOneConnected) {
+        arrOption.push({
+          title: I18n.t('KeyringOne.limitOrder'),
+          leftElement: renderKeyringOneIcon(),
+          rightContent: renderKeyringOneRight(),
+          onPress: openKeyringOneLimitOrder
+        })
+      }
     }
 
-    return arrOption
-  }, [accountData, addressBookAvatar, totalUSD, address, connectedDappCount, showTokenLoader, localeRedux])
+    return arrOption.map((item) => ({ ...item, onPress: withCaution7702(item.onPress) }))
+  }, [accountData, addressBookAvatar, totalUSD, address, connectedDappCount, showTokenLoader, localeRedux, needCaution, isKeyringOneConnected, keyringOneOrderCount, hasKeyringOneFilledOrder, showKeyringOneLoader, keyringOneStatusAt])
 
   const openAccountToUse = () => {
     // Read at press time: this row no longer subscribes to activeAccount, and a
@@ -275,7 +476,7 @@ const ItemAccount = ({ indexAccount, accountData }) => {
       </TouchableOpacity>
       {
         isShow && (
-          <ContainerBox>
+          <ContainerBox is7702={needCaution}>
 
             {
               listOption.map((item, index) => {

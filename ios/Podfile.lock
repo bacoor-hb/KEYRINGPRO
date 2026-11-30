@@ -2898,7 +2898,7 @@ PODS:
     - React-perflogger (= 0.81.1)
     - React-utils (= 0.81.1)
     - SocketRocket
-  - ReactNativeBlur (4.6.4-beta.01):
+  - ReactNativeBlur (6.0.3):
     - boost
     - DoubleConversion
     - fast_float
@@ -4091,7 +4091,7 @@ SPEC CHECKSUMS:
   ReactAppDependencyProvider: 448b422f8af1dedf81374eacc90a15439a0ed7f5
   ReactCodegen: e503a87752793b3e7870d97983ba23ffcb8ed497
   ReactCommon: 2fcc942644c1b8b4387747aa5d41a6d15d4af503
-  ReactNativeBlur: cf7f33c8cbfaa77f6c7e8f4b711fbd3a8ac8de61
+  ReactNativeBlur: 2a48b12f0cd7b1cbee293c2ef570884065eaf0ca
   ReactNativeCameraKit: 0239fcd3165f502987375da9b436a8aedc87764f
   ReactNativeExceptionHandler: b11ff67c78802b2f62eed0e10e75cb1ef7947c60
   ReactNativeFileAccess: 1c273198cf990d51c2da1312d19cc24ba22a5ab5

@@ -55,7 +55,9 @@ const StatusMessage = ({ style, contentStyle = {}, variant = 'success', classNam
 
   // Lottie animation matching the variant; null → fall back to the PNG MyIcon above.
   const getLottieSource = () => {
-    if (icon) return null
+    if (icon) {
+      return null
+    }
     switch (variant) {
       case 'success':
         return images.txSuccessAnimLottie

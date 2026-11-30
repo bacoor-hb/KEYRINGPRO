@@ -16,7 +16,12 @@
     "DEBRIDGE_ACCESS_TOKEN": "your_debridge_access_token",
     "SERVICE_CHATWORK_API_TOKEN": "your_chatwork_api_token",
     "SERVICE_CHATWORK_ROOM_ID": "your_chatwork_room_id",
-    "ALCHEMY_API_KEY": "your_alchemy_api_key"
+    "ALCHEMY_API_KEY": "your_alchemy_api_key",
+    "POLYMARKET_BUILDER_API_KEY": "your_polymarket_builder_api_key",
+    "POLYMARKET_BUILDER_SECRET": "your_polymarket_builder_secret",
+    "POLYMARKET_BUILDER_PASSPHRASE": "your_polymarket_builder_passphrase",
+    "POLYMARKET_BUILDER_CODE": "your_polymarket_builder_code",
+    "DEV_MODE_PASSWORD": "your_developer_mode_password"
   },
   "public": {}
 }

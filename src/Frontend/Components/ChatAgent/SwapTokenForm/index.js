@@ -366,6 +366,7 @@ export default function SwapTokenForm ({
         noteFeeToken?.(feeToken)
       },
       onKey: lendKey,
+      language,
       path: x402Path,
       query: {
         chainId: chain?.hexId,
@@ -404,7 +405,7 @@ export default function SwapTokenForm ({
         })
       })
     })
-  }, [x402Path, chain?.hexId, chainId, walletAddress, quote?.swapTx?.to, quote?.provider, fromToken?.address, toToken?.address, amount, markX402Paid])
+  }, [x402Path, chain?.hexId, chainId, walletAddress, quote?.swapTx?.to, quote?.provider, fromToken?.address, toToken?.address, amount, markX402Paid, language])
 
   const { step, approveHashes, swapHash, requestId, error, execute, reset, settledLive, restoredFromHistory } = useSwapFlow({
     fromToken: flowFromToken,

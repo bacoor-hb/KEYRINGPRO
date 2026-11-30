@@ -56,9 +56,7 @@ export const filterTokenToShow = (token, filterHidden = true) => {
 }
 
 const TokenListPage = (_this) => {
-  const { state = {}, props, func } = _this
-  const { route } = props || {}
-  const address = lowerCase(route?.params?.address || '')
+  const { state = {}, func } = _this
 
   const accountTokenListRedux = useSelector((s) => s.accountTokenListRedux)
   const accountListRedux = useSelector((s) => s.accountListRedux)
@@ -66,6 +64,9 @@ const TokenListPage = (_this) => {
   // Offline state (kept fresh by ReduxService.handleConnection). When offline the
   // balance is stale, so we dim it to Text_Low and show a noInternet icon.
   const isOnline = useSelector((s) => s.internetData)
+  const activeAccount = useSelector(s => s.activeAccount)
+  const { account } = activeAccount || {}
+  const address = lowerCase(account?.address || '')
 
   // View-only accounts can't sign, so WalletConnect (scan) is hidden in the footer.
   const isViewOnly = useMemo(() => {
@@ -428,7 +429,7 @@ const TokenListPage = (_this) => {
               // View-only accounts CAN open the detail screen — it's read-only
               // info. The signable actions (send / swap / exchange) are disabled
               // there instead of blocking the whole screen.
-              onPress={() => NavigationActions.navigate('tokenDetail', { token: item, address })}
+              onPress={() => NavigationActions.navigate('tokenDetail', { token: item })}
             />
           </Swipeable>
         )}

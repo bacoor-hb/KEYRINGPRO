@@ -7,9 +7,14 @@ import ReduxService from 'common/redux'
 import { handleOpenUrl, isHideMenuForAppleReview } from 'common/function'
 import MyBgBlur from 'frontend/Components/UI/MyBlur'
 import NotificationBell from 'frontend/Components/Notification/NotificationBell'
+import MyTextTicker from 'frontend/Components/UI/MyTextTicker'
+import I18n from 'assets/Lang'
+import { useDevMode } from 'common/devMode'
+import styles from './styles'
 
 const Header = ({ func }) => {
   const isHideReview = isHideMenuForAppleReview()
+  const devMode = useDevMode()
 
   const onOpenOfficalSite = () => {
     const url = ReduxService.getSettingOther('keyring_offical_site')
@@ -44,13 +49,22 @@ const Header = ({ func }) => {
             paddingHorizontal: pixelByWidth(16)
           }}>
           <TouchableOpacity
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center'
-            }}
+            style={styles.logoRow}
             disabled
             onPress={onOpenOfficalSite}>
-            <MyIcon style={{ width: 203, height: 32 }} variant='title' resizeMode='contain' uri={images.UIV2.logoAppHasText} />
+            <MyIcon style={styles.logo} variant='title' resizeMode='contain' uri={images.UIV2.logoAppHasText} />
+            {devMode && (
+              <View style={styles.devModeBadge}>
+                {/* Scrolls only when the translation is wider than the space left. */}
+                <MyTextTicker
+                  fontSize={12}
+                  fontWeight={700}
+                  className='text-medium'
+                >
+                  {I18n.t('DevMode.badge')}
+                </MyTextTicker>
+              </View>
+            )}
           </TouchableOpacity>
           <NotificationBell func={func} />
         </View>

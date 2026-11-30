@@ -4,6 +4,7 @@ import I18n from 'assets/Lang'
 import images from 'assets/Image'
 import { View } from 'react-native'
 import { ANIMATION_DRAWER } from 'common/constants/drawer'
+import { formatWeb3Error } from 'common/sanitizeError'
 import { Colors, getSizeImgSquare, pixelByHeight } from 'common/styles'
 import MyText from 'frontend/Components/UI/MyText'
 import MyButton from 'frontend/Components/UI/MyButton'
@@ -178,7 +179,7 @@ const X402SignContent = ({ request, walletAddress, onSettle, onClose, nfcProxy }
       // Stay open on a failed signature so the user can read why and retry —
       // the core is still awaiting, so closing here would strand it.
       setSigning(false)
-      setError(e?.message || I18n.t('v2.x402.couldNotSign'))
+      setError(formatWeb3Error(e, I18n.t('v2.x402.couldNotSign')))
     }
   }, [request, walletAddress, onSettle, onClose, nfcProxy])
 
@@ -315,8 +316,14 @@ const X402SignContent = ({ request, walletAddress, onSettle, onClose, nfcProxy }
  * because one call site is nested inside a chat message bubble: a drawer hosted
  * locally would be positioned against that bubble and open as a small sheet
  * pinned to the button, instead of sliding up from the bottom of the viewport.
+ *
+ * `stacked` opens the sheet ON TOP of the drawer already open instead of
+ * replacing it — for a caller that itself lives in the screen's drawer (the
+ * prediction trade drawer), which must still be there when the payment settles.
+ * Closing pops only this sheet either way. Off by default, so the chat's own
+ * callers keep the single-drawer behavior.
  */
-export default function X402SignModal ({ request, walletAddress, onResolve, screenRef }) {
+export default function X402SignModal ({ request, walletAddress, onResolve, screenRef, stacked = false }) {
   // Set once the awaiting signer has been resolved for the CURRENT request, so
   // the sheet's own onClose can't resolve it a second time.
   const resolvedRef = useRef(false)
@@ -355,6 +362,7 @@ export default function X402SignModal ({ request, walletAddress, onResolve, scre
     // hatch WalletConnectRequestHost uses for its signature drawer.
     screenRef?.drawer?.current?.openDrawer?.({
       animation: ANIMATION_DRAWER.SLIDE_FROM_BOTTOM,
+      addDrawer: stacked,
       // A payment approval must not be dismissed by accident — the core is
       // blocked awaiting this signature, so closing goes through the buttons.
       enablePanDownToClose: false,
@@ -377,7 +385,7 @@ export default function X402SignModal ({ request, walletAddress, onResolve, scre
         />
       )
     }, null)
-  }, [request, walletAddress, screenRef, settle, close])
+  }, [request, walletAddress, screenRef, settle, close, stacked])
 
   return null
 }

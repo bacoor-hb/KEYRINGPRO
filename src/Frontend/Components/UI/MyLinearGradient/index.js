@@ -15,9 +15,17 @@ const RADIUS = { default: 16, modal: 32 }
  * @param {React.ReactNode} children - Content inside the gradient
  * @param {'default' | 'modal'} variant - Border radius preset
  * @param {boolean} disableClip - Use layered View mode for dynamically-mounted children (Fabric safety)
+ * @param {object} gradient - Optional override `{ colors, locations, start, end, baseColor }`;
+ *   omitted keys fall back to the default box gradient. Changing it only updates
+ *   props on the same native views (no remount), so it is safe to toggle at runtime.
  */
-const MyLinearGradient = ({ children, variant = 'default', disableClip = false, ...props }) => {
+const MyLinearGradient = ({ children, variant = 'default', disableClip = false, gradient, ...props }) => {
   const extraStyle = Array.isArray(props.style) ? [...props.style] : { ...props.style }
+  const colors = gradient?.colors || GRADIENT_COLORS
+  const locations = gradient?.locations || GRADIENT_LOCATIONS
+  const start = gradient?.start || GRADIENT_START
+  const end = gradient?.end || GRADIENT_END
+  const baseFill = gradient?.baseColor ? { backgroundColor: gradient.baseColor } : null
 
   if (disableClip) {
     const radius = { borderRadius: RADIUS[variant] || RADIUS.default }
@@ -30,12 +38,12 @@ const MyLinearGradient = ({ children, variant = 'default', disableClip = false, 
         style={[{
           borderRadius: variant === 'default' ? 16 : 32
         },
-        styles.containerDefault, styles.noClip, styles.baseFill, extraStyle]}>
+        styles.containerDefault, styles.noClip, styles.baseFill, baseFill, extraStyle]}>
         <LinearGradient
-          colors={GRADIENT_COLORS}
-          locations={GRADIENT_LOCATIONS}
-          start={GRADIENT_START}
-          end={GRADIENT_END}
+          colors={colors}
+          locations={locations}
+          start={start}
+          end={end}
           style={[StyleSheet.absoluteFill, radius, mergeStyle(props?.configLinear?.style)]}
           pointerEvents='none'
         />
@@ -54,12 +62,12 @@ const MyLinearGradient = ({ children, variant = 'default', disableClip = false, 
         styles.containerDefault,
         extraStyle
       ]}>
-      <View style={BG_FILL} />
+      <View style={[BG_FILL, baseFill]} />
       <LinearGradient
-        colors={GRADIENT_COLORS}
-        locations={GRADIENT_LOCATIONS}
-        start={GRADIENT_START}
-        end={GRADIENT_END}
+        colors={colors}
+        locations={locations}
+        start={start}
+        end={end}
       >
         {children}
       </LinearGradient>

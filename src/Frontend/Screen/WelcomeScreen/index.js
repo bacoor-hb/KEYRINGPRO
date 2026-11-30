@@ -8,6 +8,7 @@ import ReduxService from 'common/redux'
 import { NavigationActions } from 'src/navigation/NavigationService'
 import { NAME_SCREEN } from 'common/constants/navigation'
 import { createNewWalletDataV2, importPrivateKey, lowerCase } from 'common/function'
+import { isKeyNotSavedError } from 'common/wallet'
 import { getHeightHeader, pixelByHeight } from 'common/styles'
 import I18n from 'assets/Lang'
 import Page from './page'
@@ -216,7 +217,8 @@ class WelcomeScreen extends BaseContainer {
       this.addActiveEvmChainId(1)
       return evmAccount
     } catch (error) {
-      this.showAlert(I18n.t('Error.errPrivateKey'), '', { type: true })
+      const message = isKeyNotSavedError(error) ? I18n.t('v2.keyCard.somethingError') : I18n.t('Error.errPrivateKey')
+      this.showAlert(message, '', { type: true })
       return null
     }
   }
@@ -268,6 +270,8 @@ class WelcomeScreen extends BaseContainer {
       this.addActiveEvmChainId(1)
       return evmAccount
     } catch (error) {
+      // The import modal shows its own message for a key that could not be saved.
+      if (isKeyNotSavedError(error)) throw error
       return null
     }
   }

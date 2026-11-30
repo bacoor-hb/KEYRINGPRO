@@ -4,7 +4,8 @@ import Page from './page'
 import InfoAccountHeader from 'frontend/Components/UI/InfoAccountHeader'
 import ReduxService from 'common/redux'
 import { connect } from 'react-redux'
-import { LIST_DEFAULT_CHAIN_ID, SUPPORTED_CHAINS_BY_SERVICE_MORALIS } from 'common/constants/chain'
+import { LIST_DEFAULT_CHAIN_ID } from 'common/constants/chain'
+import { getMoralisChains } from 'common/balanceServiceChains'
 import ChainSelectorDropdown from 'frontend/Components/UI/ChainSelectorDropdown'
 import { ALCHEMY_ENDPOINT } from 'common/constants/alchemy'
 
@@ -26,8 +27,9 @@ class SendReceivedHistoryScreen extends BaseContainer {
       chainIdDefault = 1
     }
 
+    const moralisChains = getMoralisChains()
     for (const chainId of activeEvmChainIdsRedux) {
-      if (!chainIdDefault && SUPPORTED_CHAINS_BY_SERVICE_MORALIS[chainId]) {
+      if (!chainIdDefault && moralisChains[chainId]) {
         chainIdDefault = chainId
       }
     }

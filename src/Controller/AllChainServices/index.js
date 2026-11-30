@@ -7,10 +7,11 @@ import {
 } from 'common/function'
 import { ethers } from 'ethers'
 import BigNumber from 'bignumber.js'
-import { LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_UNISWAP, LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_PANCAKESWAP, typeLiquidityPool, CONTRACT_L1_GAS_PRICE_ORACLE } from 'common/constants/chain'
+import { LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_UNISWAP, LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_PANCAKESWAP, LIST_ADDRESS_CONTRACT_POSITION_MANAGER_UNISWAP_V4, typeLiquidityPool, CONTRACT_L1_GAS_PRICE_ORACLE } from 'common/constants/chain'
 import { numberToHex, encodeFunctionData, decodeFunctionData, erc20Abi } from 'viem'
 
 import ViemWeb3 from 'src/Web3/ViemWeb3'
+import { privateKeyToAccount } from 'viem/accounts'
 
 // OP-Stack GasPriceOracle predeploy — same address on every rollup built on the
 // stack. See AllChainServices.hasL1DataFee.
@@ -18,6 +19,10 @@ import ViemWeb3 from 'src/Web3/ViemWeb3'
 // chainId -> whether that predeploy exists. Module-level so the probe survives
 // screen remounts; see hasL1DataFee for why only definitive answers land here.
 const L1_DATA_FEE_CHAINS = new Map()
+
+// Intrinsic gas charged per EIP-7702 authorization (PER_EMPTY_ACCOUNT_COST).
+// Only used to pad the fallback estimate when the RPC can't estimate a type-4 tx.
+const EIP7702_GAS_PER_AUTHORIZATION = 25000
 
 // Upper-bound stand-ins for the fields of a transaction that is not built yet,
 // used only to size the payload handed to getL1Fee. Rounded up so the estimate
@@ -109,6 +114,10 @@ export default class AllChainServices {
           generateTxs.percent = payload.percent
         }
 
+        if (payload?.authorizationList) {
+          generateTxs.authorizationList = payload.authorizationList
+        }
+
         this.postBaseSendTxsForWalletConnect(chainId, privateKey, [generateTxs], false, null, null, isNeedSignTxOnly).then((result) => {
           resolve(result[0])
         }).catch(err => {
@@ -180,7 +189,7 @@ export default class AllChainServices {
       const promise = arrSend.map(async (item, index) => {
         return new Promise(async (resolve, reject) => {
           try {
-            const { to, data, value, valueNoConvert, nonce, gasPrice, gasLimit, percent } = item
+            const { authorizationList, to, data, value, valueNoConvert, nonce, gasPrice, gasLimit, percent } = item
 
             let gasPriceCustom
             const nonceFinal = await this.getTransactionCount(chainTypeOrChainId, ethWallet.address)
@@ -213,9 +222,11 @@ export default class AllChainServices {
               rawTransaction.value = valueNoConvert
             }
 
+            const hasAuthorizationList = Array.isArray(authorizationList) && authorizationList.length > 0
+
             if (gasLimit) {
               rawTransaction.gasLimit = gasLimit
-            } else {
+            } else if (!hasAuthorizationList) {
               const gasLimitResult = await this.estimateGasTxs(chainTypeOrChainId, rawTransaction)
               rawTransaction.gasLimit = '0x' + gasLimitResult.toString(16)
             }
@@ -223,7 +234,12 @@ export default class AllChainServices {
             rawTransaction.chainId = Number(chainTypeOrChainId)
 
             delete rawTransaction.from
-            const signedTransaction = await ethWallet.signTransaction(rawTransaction)
+
+            // EIP-7702 (type-4) txs carry an authorizationList that ethers v5
+            // can't serialize -> sign those with viem; everything else stays on ethers.
+            const signedTransaction = hasAuthorizationList
+              ? await this.signEip7702Transaction(chainTypeOrChainId, privateKey, rawTransaction, authorizationList)
+              : await ethWallet.signTransaction(rawTransaction)
 
             if (isNeedSignTxOnly) {
               callback && callback(signedTransaction)
@@ -247,6 +263,58 @@ export default class AllChainServices {
         reject(err)
       })
     })
+  }
+
+  // Sign an EIP-7702 (type-4) tx with viem. `rawTransaction` is the ethers-shaped
+  // tx built by postBaseSendTxsForWalletConnect (hex nonce/gasPrice/gasLimit/value).
+  // The dApp's authorizationList is used as given; only the tx itself is signed
+  // here. If no gasLimit was given, gas is estimated WITH the authorizations.
+  static async signEip7702Transaction (chainId, privateKey, rawTransaction, authorizationList) {
+    const account = privateKeyToAccount(privateKey?.startsWith('0x') ? privateKey : `0x${privateKey}`)
+    const txNonce = Number(rawTransaction.nonce)
+
+    const signedAuthorizationList = authorizationList
+
+    const { to, data, value, gasPrice, gasLimit } = rawTransaction
+    // Type-4 txs only take EIP-1559 fees. maxFee = maxPriority = the gas price the
+    // user approved, so the effective price matches the legacy path.
+    const feePerGas = BigInt(gasPrice)
+
+    let gas = gasLimit ? BigInt(gasLimit) : undefined
+    if (!gas) {
+      try {
+        const client = ViemWeb3.getPublicClient(chainId)
+        const params = { account: account.address, authorizationList: signedAuthorizationList }
+        if (to) params.to = to
+        if (data) params.data = data
+        if (value != null && value !== '') params.value = BigInt(value)
+        gas = await client.estimateGas(params)
+      } catch (err) {
+        if (__DEV__) console.log('[signEip7702Transaction] estimateGas failed', { chainId, message: err?.shortMessage || err?.message })
+        // Fallback: estimate without the authorizations + their intrinsic cost.
+        const gasWithoutAuth = await this.estimateGasTxs(chainId, { to, data, value, from: account.address })
+        gas = BigInt(gasWithoutAuth) + BigInt(EIP7702_GAS_PER_AUTHORIZATION * signedAuthorizationList.length)
+      }
+    }
+
+    const tx = {
+      type: 'eip7702',
+      chainId: Number(chainId),
+      nonce: txNonce,
+      to,
+      gas,
+      maxFeePerGas: feePerGas,
+      maxPriorityFeePerGas: feePerGas,
+      authorizationList: signedAuthorizationList
+    }
+    if (data) tx.data = data
+    if (value != null && value !== '') tx.value = BigInt(value)
+
+    // Signing only — account7702Redux is NOT touched here. The caller marks the
+    // account once the tx is really broadcast (see the WalletConnect RequestCard):
+    // a signature that is never sent (eth_signTransaction, a failed broadcast)
+    // must not make the app believe the account became 7702.
+    return account.signTransaction(tx)
   }
 
   static async getTokenDecimal (chain, contractAddress) {
@@ -905,12 +973,17 @@ export default class AllChainServices {
   // data:application/json;base64 payload. The name is the exact string the NFT
   // renders, e.g. "Uniswap - 0.3% - VIRTUAL/WETH - 2270.2<>3413.8". Returns '' on
   // any failure (unsupported chain, RPC error, unexpected URI shape).
-  static async getPositionNftName (chainId, tokenId, type = typeLiquidityPool.uniswap) {
+  // protocol 'v4' reads the Uniswap V4 PositionManager instead — same tokenURI and name
+  // format, except a hook pool's fee can read "Dynamic" instead of a percentage.
+  static async getPositionNftName (chainId, tokenId, type = typeLiquidityPool.uniswap, protocol) {
     try {
       if (chainId == null || tokenId == null) return ''
-      const addressMap = type === typeLiquidityPool.pancakeswap
-        ? LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_PANCAKESWAP
-        : LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_UNISWAP
+      let addressMap = LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_UNISWAP
+      if (protocol === 'v4') {
+        addressMap = LIST_ADDRESS_CONTRACT_POSITION_MANAGER_UNISWAP_V4
+      } else if (type === typeLiquidityPool.pancakeswap) {
+        addressMap = LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_PANCAKESWAP
+      }
       const positionManager = addressMap[Number(chainId)]
       if (!positionManager) return ''
 

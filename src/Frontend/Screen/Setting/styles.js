@@ -36,6 +36,9 @@ const createStyles = (isDarkMode) => {
       alignItems: 'center',
       paddingVertical: pixelByHeight(12),
       borderBottomColor: Colors.BG_BOX_SMALL
+    },
+    versionPress: {
+      alignSelf: 'center'
     }
   })
 }

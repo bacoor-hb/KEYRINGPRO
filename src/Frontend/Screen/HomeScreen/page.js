@@ -28,6 +28,7 @@ import useLiquidityTotalUSD from 'frontend/Hooks/useLiquidityTotalUSD'
 import MyDotsLoading from 'frontend/Components/UI/MyDotsLoading'
 import MyTextTicker from 'frontend/Components/UI/MyTextTicker'
 import useCheckNewAppVersion from 'frontend/Hooks/useCheckNewAppVersion'
+import { useSync7702ActiveChains } from 'frontend/Hooks/useListAccount7702'
 
 const HomePage = (props) => {
   const { func } = props
@@ -52,7 +53,8 @@ const HomePage = (props) => {
 
   // Prompt for an app update on the home screen (App Store / Play Store check).
   const versionUpdateModal = useCheckNewAppVersion()
-
+  // EIP-7702: a chain disabled in Settings -> its 7702 info is removed for every account.
+  useSync7702ActiveChains()
   // Offline → show a noInternet icon on the right of the "Account box" title
   // (same icon as TokenList).
   const isOnline = useSelector(state => state.internetData)
@@ -311,6 +313,8 @@ const HomePage = (props) => {
       return (
         <ItemAccount
           accountData={item}
+          onOpen7702Caution={func.openAccount7702Caution}
+          onKeyringOneUnlinked={func.showKeyringOneUnlinkedToast}
           key={`account-detail-${item?.address || ''}-${item?.chain || ''}-${stableIndex}`}
           indexAccount={index} />
       )

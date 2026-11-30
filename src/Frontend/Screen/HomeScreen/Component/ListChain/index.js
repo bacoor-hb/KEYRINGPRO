@@ -7,7 +7,8 @@ import images from 'assets/Image'
 import { LIST_DEFAULT_CHAIN_ID } from 'common/constants/chain'
 const DEFAULT_MAX_SHOW = 6
 
-const ListChain = ({ maxShow = DEFAULT_MAX_SHOW, chainIdListCustom }) => {
+// `iconByChainId` (optional) gives icons of chains the app may not know (with chainIdListCustom).
+const ListChain = ({ maxShow = DEFAULT_MAX_SHOW, chainIdListCustom, iconByChainId }) => {
   // Per-slice selectors — a whole-state one re-rendered this list on every
   // dispatch in the app (each icon here is an image).
   const activeEvmChainIdsRedux = useSelector(state => state.activeEvmChainIdsRedux)
@@ -36,7 +37,7 @@ const ListChain = ({ maxShow = DEFAULT_MAX_SHOW, chainIdListCustom }) => {
     <View className='flex flex-row flex-wrap relative'>
       {orderedChainIds.map((chainId, index) => {
         if (index < maxShow) {
-          const iconChain = blockchainListRedux[chainId]?.icon
+          const iconChain = iconByChainId?.[chainId] || blockchainListRedux[chainId]?.icon
           return (
             <View key={`chain-active-${index}`} style={styles.containerIconChain}>
               <View style={styles.containerContentIconChain}>

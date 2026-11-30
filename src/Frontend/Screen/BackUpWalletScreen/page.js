@@ -10,6 +10,7 @@ import MyIcon from 'frontend/Components/UI/MyIcon'
 import { getSizeImgSquare, pixelByHeight, sizeImageSquare } from 'common/styles'
 import MyRowItem from 'frontend/Components/UI/MyRowItem'
 import InputCustom from 'frontend/Components/UI/InputCustom'
+import { formatBackupTime } from 'common/backupHistory'
 
 const BackUpWalletPage = (_this) => {
   const { func, state } = _this
@@ -62,7 +63,7 @@ const BackUpWalletPage = (_this) => {
                 )}
               >
                 <MyText className='text-medium'>
-                  {item.time}
+                  {formatBackupTime(item.time)}
                 </MyText>
               </MyRowItem>
             )

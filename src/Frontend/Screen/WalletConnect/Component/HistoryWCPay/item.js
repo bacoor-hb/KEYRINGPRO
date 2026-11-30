@@ -59,17 +59,17 @@ const HistoryWCPayItem = ({ item, isFirst, isLast }) => {
 
   const getTimeStamp = () => {
     if (item.block_timestamp) {
-      return moment(item.block_timestamp).format('DD/MM/YYYY HH:mm')
+      return moment(item.block_timestamp).format('MM/DD/YYYY HH:mm')
     }
 
     // time expired in 15 minutes:
     // NOTE: *1000 =>convert second to milliseconds
     // NOTE: - 15 * 60 * 1000 =>subtract 15 minutes from the expiration time
     if (item?.info?.expiresAt) {
-      return moment(item?.info?.expiresAt * 1000 - 15 * 60 * 1000).format('DD/MM/YYYY HH:mm')
+      return moment(item?.info?.expiresAt * 1000 - 15 * 60 * 1000).format('MM/DD/YYYY HH:mm')
     }
 
-    return moment().format('DD/MM/YYYY HH:mm')
+    return moment().format('MM/DD/YYYY HH:mm')
   }
 
   return (

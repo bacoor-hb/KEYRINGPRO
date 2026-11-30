@@ -6,6 +6,17 @@
  *   node scripts/i18n-csv.js export JP   # Translations{EN,JP}.js -> TranslationsJP.csv
  *   node scripts/i18n-csv.js import JP   # TranslationsJP.csv        -> TranslationsJP.js
  *
+ *   node scripts/i18n-csv.js export-missing all  # 2 files: TranslationsALL.csv (full)
+ *                                                #        + TranslationsALL_MISSING.csv (missing only)
+ *   node scripts/i18n-csv.js export-missing JP   # TranslationsJP.csv + TranslationsJP_MISSING.csv
+ *   node scripts/i18n-csv.js import-missing all  # TranslationsALL_MISSING.csv -> every Translations<LANG>.js
+ *   node scripts/i18n-csv.js import-missing JP   # TranslationsJP_MISSING.csv  -> TranslationsJP.js
+ *
+ * "Missing" is measured against TranslationsEN.js: a key of EN whose value in a
+ * language is absent or empty. The _MISSING CSV only has those rows, and in each
+ * language column only the missing cells are left empty-to-fill — cells already
+ * translated are blanked too (empty = skipped on import, so existing values are kept).
+ *
  * CSV columns: Key, English (reference), <LANG>
  *  - Key   : dotted path into the nested object (e.g. v2.common.max). Do NOT edit.
  *  - English: source string for reference. Editing it has no effect on import.
@@ -138,8 +149,35 @@ function doExport (lang) {
   console.log(`Exported ${outPath}\n  rows: ${keys.length} | untranslated (empty ${lang}): ${missing}`)
 }
 
-function doImport (lang) {
-  const csvPath = path.join(LANG_DIR, `Translations${lang}.csv`)
+// --- missing-only mode: rows = EN keys that are absent/empty in at least one language ---
+const MISSING_SUFFIX = '_MISSING'
+
+function isMissing (v) {
+  return v === undefined || v === ''
+}
+
+function doExportMissing (langs, name) {
+  const flat = {}
+  for (const l of ['EN', ...langs]) { flat[l] = {}; flatten(loadTranslations(l), '', flat[l]) }
+
+  // EN is the source of truth: only EN keys are considered, extra keys in other langs are ignored
+  const keys = Object.keys(flat.EN).filter(k => !isMissing(flat.EN[k]) && langs.some(l => isMissing(flat[l][k])))
+
+  // Translated cells are left empty on purpose: translators only see what still needs work,
+  // and empty cells are skipped on import, so existing translations are never overwritten.
+  const rows = [['Key', 'English', ...langs].map(csvEscape).join(',')]
+  for (const k of keys) {
+    rows.push([csvEscape(k), csvEscape(flat.EN[k]), ...langs.map(() => '')].join(','))
+  }
+
+  const outPath = path.join(LANG_DIR, `Translations${name}${MISSING_SUFFIX}.csv`)
+  fs.writeFileSync(outPath, '\ufeff' + rows.join('\r\n') + '\r\n', 'utf8')
+  const perLang = langs.map(l => `${l}:${keys.filter(k => isMissing(flat[l][k])).length}`).join(' ')
+  console.log(`Exported ${outPath}\n  rows (EN keys missing somewhere): ${keys.length}\n  missing per lang -> ${perLang}`)
+}
+
+function doImport (lang, csvName = `Translations${lang}.csv`) {
+  const csvPath = path.join(LANG_DIR, csvName)
   const rows = parseCsv(fs.readFileSync(csvPath, 'utf8'))
   const header = rows.shift()
   const keyIdx = header.indexOf('Key')
@@ -165,7 +203,7 @@ function doImport (lang) {
   }
 
   const outPath = path.join(LANG_DIR, `Translations${lang}.js`)
-  const banner = `// Auto-generated from Translations${lang}.csv by scripts/i18n-csv.js\n`
+  const banner = `// Auto-generated from ${csvName} by scripts/i18n-csv.js\n`
   fs.writeFileSync(outPath, banner + 'export default ' + serialize(out, 0) + '\n', 'utf8')
   console.log(`Imported ${outPath}\n  keys written: ${count} | skipped (empty): ${skipped}`)
 }
@@ -203,12 +241,13 @@ function doExportAll () {
   console.log(`Exported ${outPath}\n  rows: ${keys.length} | langs: ${langs.length}\n  untranslated per lang -> ${missing}`)
 }
 
-function doImportAll () {
-  const rows = parseCsv(fs.readFileSync(path.join(LANG_DIR, ALL_CSV), 'utf8'))
+function doImportAll (csvName = ALL_CSV) {
+  const rows = parseCsv(fs.readFileSync(path.join(LANG_DIR, csvName), 'utf8'))
   const header = rows.shift()
   const keyIdx = header.indexOf('Key')
   if (keyIdx < 0) throw new Error('CSV must have a "Key" column')
-  const langCols = header.map((h, i) => ({ lang: h, i })).filter(c => c.i !== keyIdx && c.lang)
+  // 'English' is a read-only reference column (missing-only CSV), never a language
+  const langCols = header.map((h, i) => ({ lang: h, i })).filter(c => c.i !== keyIdx && c.lang && c.lang !== 'English')
 
   for (const { lang, i } of langCols) {
     // Merge onto the current file so dev-added keys missing from the CSV survive.
@@ -226,18 +265,32 @@ function doImportAll () {
       count++
     }
     const outPath = path.join(LANG_DIR, `Translations${lang}.js`)
-    const banner = `// Auto-generated from ${ALL_CSV} by scripts/i18n-csv.js\n`
+    const banner = `// Auto-generated from ${csvName} by scripts/i18n-csv.js\n`
     fs.writeFileSync(outPath, banner + 'export default ' + serialize(out, 0) + '\n', 'utf8')
     console.log(`Imported ${outPath}  (${count} keys)`)
   }
 }
 
+const MODES = ['export', 'import', 'export-missing', 'import-missing']
 const [mode, lang] = process.argv.slice(2)
-if (!mode || !lang || !['export', 'import'].includes(mode)) {
-  console.error('Usage:\n  node scripts/i18n-csv.js <export|import> <LANG>   e.g. export JP\n  node scripts/i18n-csv.js <export|import> all       (all languages, one wide CSV)')
+if (!mode || !lang || !MODES.includes(mode)) {
+  console.error('Usage:\n  node scripts/i18n-csv.js <export|import> <LANG>   e.g. export JP\n  node scripts/i18n-csv.js <export|import> all       (all languages, one wide CSV)\n  node scripts/i18n-csv.js export-missing <LANG|all> (full CSV + _MISSING CSV with only keys missing vs EN)\n  node scripts/i18n-csv.js import-missing <LANG|all> (import the _MISSING CSV)')
   process.exit(1)
 }
-if (lang.toLowerCase() === 'all') {
+const isAll = lang.toLowerCase() === 'all'
+if (mode === 'export-missing') {
+  // file 1: full CSV, file 2: missing-only CSV
+  if (isAll) {
+    doExportAll()
+    doExportMissing(listLangs().filter(l => l !== 'EN'), 'ALL')
+  } else {
+    doExport(lang)
+    doExportMissing([lang], lang)
+  }
+} else if (mode === 'import-missing') {
+  if (isAll) doImportAll(`TranslationsALL${MISSING_SUFFIX}.csv`)
+  else doImport(lang, `Translations${lang}${MISSING_SUFFIX}.csv`)
+} else if (isAll) {
   if (mode === 'export') doExportAll()
   else doImportAll()
 } else if (mode === 'export') doExport(lang)

@@ -1,7 +1,10 @@
 import { WebsiteTrustKeyringAgent } from 'keyring-agent-core'
-import { REVIEW_URL_STATUS } from 'common/constants/app'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { LOCALE, REVIEW_URL_STATUS, WC_SITE_DESCRIPTION_SETTING_KEY } from 'common/constants/app'
 import { getWalletconnectSiteOfficalStatus } from 'common/chain'
+import { jsonStr2Obj } from 'common/function'
 import ReduxService from 'common/redux'
+import BaseAPI from 'controller/API/BaseAPI'
 import Keys from 'react-native-keys'
 
 // The five UI states the connect modal can render for the URL-safety section.
@@ -71,7 +74,10 @@ export const assessUrlByAI = async (url, isMarkOfficial = false) => {
       model: 'gemini-2.5-flash',
       apiKey: Keys.secureFor('AGENT_CORE_GEMINI_API_KEY')
     },
-    secretKey: Keys.secureFor('AGENT_CORE_SECRET_KEY')
+    secretKey: Keys.secureFor('AGENT_CORE_SECRET_KEY'),
+    // Reuse a result for the same site/mode/language (agent defaults: 7 days when
+    // isMarkOfficial, 1 day otherwise), persisted so it survives an app restart.
+    cacheStorage: AsyncStorage
   })
   const res = await agent.chat({ url, isMarkOfficial, language: getAgentLanguage() })
   return {
@@ -84,6 +90,83 @@ export const assessUrlByAI = async (url, isMarkOfficial = false) => {
     copiedSite: res?.extraData?.copiedSite || '',
     reasons: res?.extraData?.reasons || [],
     keyFeatures: res?.extraData?.keyFeatures || []
+  }
+}
+
+/**
+ * Lower-case origin of a URL ("https://coinpool.app"), so paths / trailing slashes / case don't matter.
+ * @param {string} url
+ * @returns {string} '' when the URL can't be parsed
+ */
+const getUrlOrigin = (url) => {
+  try {
+    const parsed = new URL(String(url).trim())
+    return parsed.origin.toLowerCase()
+  } catch (error) {
+    return ''
+  }
+}
+
+/**
+ * Trimmed text, or '' when the value is not a non-empty string.
+ * @param {any} value
+ * @returns {string}
+ */
+const getNonEmptyText = (value) => {
+  if (typeof value !== 'string') {
+    return ''
+  }
+  return value.trim()
+}
+
+/**
+ * Description of a dApp from the `keyring_WC_SITE_DESCRIPTION` setting value, in the app
+ * language with an English fallback.
+ * @param {object|string|null} rawConfig - setting value (object or JSON string)
+ * @param {string} url - dApp URL from the WalletConnect metadata
+ * @returns {string|null} null when the site is not configured or has neither the app language nor English
+ */
+export const getSiteDescriptionFromConfig = (rawConfig, url) => {
+  const config = jsonStr2Obj(rawConfig, null)
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    return null
+  }
+
+  const origin = getUrlOrigin(url)
+  if (!origin) {
+    return null
+  }
+
+  const siteKey = Object.keys(config).find((key) => getUrlOrigin(key) === origin)
+  if (!siteKey) {
+    return null
+  }
+
+  const contents = config[siteKey] || {}
+  const locale = ReduxService.getReduxDataByKey('localeRedux')
+  const localized = getNonEmptyText(contents[locale])
+  if (localized) {
+    return localized
+  }
+
+  const english = getNonEmptyText(contents[LOCALE.EN])
+  return english || null
+}
+
+/**
+ * Fetch the latest `keyring_WC_SITE_DESCRIPTION` setting (setting/custom, no cache) and
+ * return the description of the dApp. Never throws.
+ * @param {string} url - dApp URL from the WalletConnect metadata
+ * @param {number} timeout - ms
+ * @returns {Promise<string|null>} null when not configured or the request fails
+ */
+export const fetchConfiguredSiteDescription = async (url, timeout = WC_ASSESS_TIMEOUT_MS) => {
+  try {
+    const result = await withTimeout(BaseAPI.getApiSettingByKey(WC_SITE_DESCRIPTION_SETTING_KEY), timeout)
+    const rawConfig = result?.[WC_SITE_DESCRIPTION_SETTING_KEY]
+    return getSiteDescriptionFromConfig(rawConfig, url)
+  } catch (error) {
+    return null
   }
 }
 
@@ -100,6 +183,8 @@ const withTimeout = (promise, ms) => Promise.race([
  *  1. Ask the server (getWalletconnectSiteOfficalStatus):
  *     - OFFICIAL      -> still fetch the AI description for the card, state OFFICIAL   (3.1)
  *     - NOT_OFFICIAL  -> PHISHING_API immediately, no card, no AI needed              (3.2)
+ *     - otherwise, site described in the setting (fetchConfiguredSiteDescription,
+ *       fetched in parallel with the server check) -> OFFICIAL with that text, no AI call
  *     - no info yet   -> ask the AI:
  *         - not phishing -> OFFICIAL with the AI message                              (3.3)
  *         - phishing     -> AI_PHISHING with the AI message                           (3.4)
@@ -121,6 +206,9 @@ export const assessWalletConnectUrl = async (url, opts = {}) => {
   if (!url) return { state: WC_VERIFY_STATE.ERROR }
 
   try {
+    // Started now so it runs alongside the server check; never rejects.
+    const configuredMessagePromise = fetchConfiguredSiteDescription(url, timeout)
+
     // opts.skipServerCheck (testing): bypass the Keyring server check and treat the
     // URL as "no info" so the AI runs its full phishing assessment.
     const serverStatus = opts.skipServerCheck
@@ -130,6 +218,16 @@ export const assessWalletConnectUrl = async (url, opts = {}) => {
     // 3.2 — server already knows this URL is not official / a phishing risk.
     if (serverStatus === REVIEW_URL_STATUS.NOT_OFFICIAL) {
       return { state: WC_VERIFY_STATE.PHISHING_API, official: serverStatus }
+    }
+
+    // Site described by Keyring in the setting → OFFICIAL with that text, no AI call.
+    const configuredMessage = await configuredMessagePromise
+    if (configuredMessage) {
+      return {
+        state: WC_VERIFY_STATE.OFFICIAL,
+        message: configuredMessage,
+        official: serverStatus
+      }
     }
 
     // For OFFICIAL and "no info yet" we still want the AI-generated description

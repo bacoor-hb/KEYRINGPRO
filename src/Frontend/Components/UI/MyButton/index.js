@@ -22,7 +22,7 @@ import { useFocusEffect } from '@react-navigation/native'
  * directly and supply your own size via `style` — GlassView has no fixed size.
  *
  * @param {string} size small (44px), medium (44px), floating (52px)
- * @param {string} variant primary (blue), default, dangerous (red), outline
+ * @param {string} variant primary (blue), default, success (green), dangerous (red), outline
  * @param {boolean} [isLoading] - Show loading spinner
  * @param {*} [customLoading] - Custom loading component
  * @param {boolean} [isSub] - Secondary/outlined style

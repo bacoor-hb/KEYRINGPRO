@@ -19,6 +19,7 @@ import MyRowItem from 'frontend/Components/UI/MyRowItem'
 import BottomGradientBar from 'frontend/Components/UI/BottomGradientBar'
 import ScrollViewBlurHeader from 'frontend/Components/UI/ScrollViewBlurHeader'
 import MyTextTicker from 'frontend/Components/UI/MyTextTicker'
+import { useAccount7702 } from 'frontend/Hooks/useListAccount7702'
 
 const AccountDetailPage = ({ _this }) => {
   const { handleShowOption } = _this
@@ -37,6 +38,10 @@ const AccountDetailPage = ({ _this }) => {
   // Hide "Delete Account" when it's the only account left — the user must keep
   // at least one account.
   const canDeleteAccount = (accountListRedux?.length ?? 0) > 1
+  // EIP-7702 state of this account (full check once per app launch, see useAccount7702). "Revert to EOA"
+  // only shows for an account delegated on ≥ 1 chain that holds its own key.
+  const { is7702 } = useAccount7702(account?.address, { enabled: isAccountEVm })
+  const canRevertToEOA = is7702 && isAccountEVm && !isAccountViewOnly
 
   const styles = createStyles()
 
@@ -121,6 +126,30 @@ const AccountDetailPage = ({ _this }) => {
                   variant='small'
                   resizeMode='contain'
                   uri={isAccountNFC ? images.UIV2.icons.icNFCTagOperation : images.UIV2.icons.arrowRightLow}
+                />
+              </View>
+            </MyRowItem>
+          )}
+
+          {canRevertToEOA && (
+            <MyRowItem
+              onPress={() => handleShowOption('revert_to_eoa')}
+              lefIcon={(
+                <View style={styles.containerLeftIcon}>
+                  <MyIcon
+                    uri={images.UIV2.icons.revert}
+                  />
+                </View>
+              )}
+            >
+              <View className='flex flex-row justify-between items-center'>
+                <MyText className='text-medium'>
+                  {I18n.t('v2.accountDetail.revertToEOA')}
+                </MyText>
+                <MyIcon
+                  variant='small'
+                  resizeMode='contain'
+                  uri={images.UIV2.icons.arrowRightLow}
                 />
               </View>
             </MyRowItem>

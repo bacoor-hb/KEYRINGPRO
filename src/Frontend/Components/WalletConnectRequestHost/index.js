@@ -15,6 +15,7 @@ import SignatureRequestCard from 'frontend/Screen/WalletConnect/Component/Signat
 import { registerWcRequestsOpener, unregisterWcRequestsOpener, stashLockedWcRequest } from 'common/walletConnectPending'
 import { hasPassword as hasVaultPassword, isUnlocked } from 'common/secureVault'
 import { ANIMATION_DRAWER } from 'common/constants/drawer'
+import { ROOT_OVERLAY_BASE_Z_INDEX, nextRootOverlayZIndex, registerRootOverlayCloser } from 'common/rootOverlay'
 
 const SIGN_METHODS = ['personal_sign', 'eth_signTypedData', 'eth_signTypedData_v3', 'eth_signTypedData_v4']
 
@@ -32,11 +33,26 @@ const SIGN_METHODS = ['personal_sign', 'eth_signTypedData', 'eth_signTypedData_v
 class WalletConnectRequestHost extends BaseContainer {
   componentDidMount () {
     registerWcRequestsOpener(this.openRequestsDrawer)
+    // Closing a drawer never rejects its request: it stays pending (tap the dApp to see it).
+    this.unregisterCloser = registerRootOverlayCloser(this.closeAllDrawer)
   }
 
   componentWillUnmount () {
     super.componentWillUnmount()
     unregisterWcRequestsOpener(this.openRequestsDrawer)
+    this.unregisterCloser?.()
+  }
+
+  // Draw this host above the other root overlay hosts (newest popup on top).
+  bringToFront = () => {
+    this.overlayZIndex = nextRootOverlayZIndex()
+    this.forceUpdate()
+  }
+
+  // Every drawer of this host (incl. the stacked ones opened by its content) comes to the front.
+  openDrawer (drawer) {
+    this.bringToFront()
+    super.openDrawer(drawer)
   }
 
   getAccountIndexByTopic = (topic) => {
@@ -82,6 +98,9 @@ class WalletConnectRequestHost extends BaseContainer {
       const detailHeightDrawer = getHeightScreen() - getHeightHeader(true)
       this.openDrawer({
         heightDrawer: detailHeightDrawer,
+        // Opened by an incoming request: a stray tap outside must not hide it (swipe down
+        // still closes). Opened by the user's tap: the default (tap outside closes).
+        closeOnBackdropPress: fromTap ? null : false,
         onClose: () => { this._openDetailTopic = null },
         children: <WalletConnectRequestsModal topic={topic} _this={this} />
       })
@@ -91,10 +110,13 @@ class WalletConnectRequestHost extends BaseContainer {
     // currently shown — the current screen, or the dApp detail when tapped).
     if (signRequest && this._openSignId !== signRequest.id) {
       this._openSignId = signRequest.id
+      this.bringToFront()
       this.drawer.current.openDrawer({
         addDrawer: true,
         // Dim the layer behind (the detail drawer / current screen) like a modal.
         backdrop: true,
+        // A stray tap outside must not hide a pending signature (swipe down still closes).
+        closeOnBackdropPress: false,
         onClose: () => { this._openSignId = null },
         animation: ANIMATION_DRAWER.SLIDE_FROM_BOTTOM,
         children: (
@@ -126,7 +148,7 @@ class WalletConnectRequestHost extends BaseContainer {
     return (
       <ThemeContext.Consumer>{(context = defaultContext) => {
         return (
-          <View style={StyleSheet.absoluteFill} pointerEvents='box-none'>
+          <View style={[StyleSheet.absoluteFill, { zIndex: this.overlayZIndex || ROOT_OVERLAY_BASE_Z_INDEX }]} pointerEvents='box-none'>
             <ToastNotification ref={this.setRefsAlert} />
             <Modal
               keyboardTopOffset={0}

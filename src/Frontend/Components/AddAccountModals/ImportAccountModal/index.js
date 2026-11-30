@@ -11,6 +11,7 @@ import MyIcon from 'frontend/Components/UI/MyIcon'
 import images from 'assets/Image'
 import { Colors } from 'common/styles'
 import { lowerCase } from 'common/function'
+import { isKeyNotSavedError } from 'common/wallet'
 import CreatedAccountSummary from '../CreatedAccountSummary'
 import useDefaultAccountName, { fetchAddressBookName } from '../useDefaultAccountName'
 import styles from './styles'
@@ -26,6 +27,8 @@ const ImportAccountModal = ({ onSubmit, onSuccess, onEditName, onCopyAddress }) 
   const [privateKey, setPrivateKey] = useState('')
   const [importFailed, setImportFailed] = useState(false)
   const [isDuplicate, setIsDuplicate] = useState(false)
+  // Valid key, but it could not be saved on this device.
+  const [isKeyNotSaved, setIsKeyNotSaved] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [account, setAccount] = useState(null)
   const accountList = useSelector((s) => s.accountListRedux || [])
@@ -38,6 +41,7 @@ const ImportAccountModal = ({ onSubmit, onSuccess, onEditName, onCopyAddress }) 
   const handleChangeText = (next) => {
     setImportFailed(false)
     setIsDuplicate(false)
+    setIsKeyNotSaved(false)
     const isPaste = next.length - privateKey.length > 1
     if (isPaste && /^0x/i.test(next)) {
       next = next.slice(2)
@@ -49,14 +53,21 @@ const ImportAccountModal = ({ onSubmit, onSuccess, onEditName, onCopyAddress }) 
     setPrivateKey('')
     setImportFailed(false)
     setIsDuplicate(false)
+    setIsKeyNotSaved(false)
   }
 
   const isValidHex = HEX_ONLY.test(privateKey)
   const isFilled = privateKey.length === PRIVATE_KEY_LENGTH && isValidHex
   // Show the error message either while the user is typing invalid characters,
   // or after a valid-looking key fails to import (invalid key or duplicate).
-  const showError = (privateKey.length > 0 && !isValidHex) || importFailed || isDuplicate
-  const errorMessage = isDuplicate ? I18n.t('v2.accountModal.duplicateAccount') : I18n.t('v2.accountModal.invalidPrivateKeyChars')
+  const showError = (privateKey.length > 0 && !isValidHex) || importFailed || isDuplicate || isKeyNotSaved
+  const errorMessage = (
+    isDuplicate
+      ? I18n.t('v2.accountModal.duplicateAccount')
+      : isKeyNotSaved
+        ? I18n.t('v2.keyCard.somethingError')
+        : I18n.t('v2.accountModal.invalidPrivateKeyChars')
+  )
 
   const onImport = async () => {
     if (!isFilled || isLoading) return
@@ -79,12 +90,20 @@ const ImportAccountModal = ({ onSubmit, onSuccess, onEditName, onCopyAddress }) 
     const bookName = await fetchAddressBookName(derivedAddress)
     const finalName = (accountName === defaultAccountName && bookName) ? bookName : accountName
     if (finalName !== accountName) setAccountName(finalName)
-    const evmAccount = await onSubmit?.(privateKey, finalName)
+    let evmAccount = null
+    let keyNotSaved = false
+    try {
+      evmAccount = await onSubmit?.(privateKey, finalName)
+    } catch (error) {
+      keyNotSaved = isKeyNotSavedError(error)
+    }
     setIsLoading(false)
     if (evmAccount) {
       setAccount(evmAccount)
       setMode(MODE.SUCCESS)
       onSuccess?.()
+    } else if (keyNotSaved) {
+      setIsKeyNotSaved(true)
     } else {
       setImportFailed(true)
     }

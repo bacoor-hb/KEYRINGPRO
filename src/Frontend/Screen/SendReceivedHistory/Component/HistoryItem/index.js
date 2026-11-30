@@ -57,7 +57,7 @@ const HistoryItem = ({ chainId, item, isSend = true, isFirst }) => {
       <View style={[styles.container, isFirst && { paddingTop: 8 }]}>
         <View style={styles.itemRow}>
           <MyText className='text-low'>{I18n.t('TxTransferHistoryScreen.timeStamp')}</MyText>
-          <MyText>{moment(item.metadata?.blockTimestamp).format('DD/MM/YYYY HH:mm')}</MyText>
+          <MyText>{moment(item.metadata?.blockTimestamp).format('MM/DD/YYYY HH:mm')}</MyText>
         </View>
 
         <View style={styles.itemRow}>

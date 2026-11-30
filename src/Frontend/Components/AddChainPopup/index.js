@@ -225,11 +225,12 @@ const AddChainPopup = props => {
         )
       } else {
         const privateKey = getPrivateKeyByAddress(selectedAccount.address)
+        // A key that could not be saved ends in the error alert below.
         newWalletData = await importPrivateKey(
           privateKey,
           '',
           false
-        )
+        ).catch(() => null)
       }
 
       if (newWalletData) {

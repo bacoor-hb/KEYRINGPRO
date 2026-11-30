@@ -119,6 +119,31 @@ const createStyles = () => {
     loadingDots: {
       width: fontSize(15) * 1.5,
       height: fontSize(15) * 1.5
+    },
+    delegationWarning: {
+      flexDirection: 'column',
+      // Badge pinned to the first text line, not centered on the whole block
+      alignItems: 'flex-start',
+      gap: pixelByHeight(4),
+      maxWidth: '100%'
+    },
+    // Exactly one line of MyText variant='small' (14 × 1.5, scaled like the text)
+    // so the badge is vertically centered on the first line.
+    delegationWarningIconSlot: {
+      height: fontSize(14) * 1.5 * fontScale,
+      justifyContent: 'center'
+    },
+
+    delegationWarningContent: {
+      flex: 1,
+      gap: pixelByHeight(12),
+      display: 'flex',
+      flexDirection: 'row'
+    },
+    // flex:1 so the message takes the width left over by the badge and wraps to
+    // the next line instead of overflowing the card to the right.
+    delegationWarningText: {
+      flex: 1
     }
   })
 }

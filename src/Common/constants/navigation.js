@@ -15,7 +15,6 @@ export const NAME_SCREEN = {
   resetWallet: 'resetWallet',
   chooseLanguage: 'chooseLanguage',
   exportToNFCTag: 'exportToNFCTag',
-  viewPrivateKey: 'viewPrivateKey',
   walletConnect: 'walletConnect',
   sendHistory: 'sendHistory',
   receivedHistory: 'receivedHistory',
@@ -29,5 +28,6 @@ export const NAME_SCREEN = {
   walletConnectPay: 'walletConnectPay',
   liquidityManagement: 'liquidityManagement',
   scanScreen: 'scanScreen',
-  aiSearch: 'aiSearch'
+  aiSearch: 'aiSearch',
+  keyringOneLimitOrder: 'keyringOneLimitOrder'
 }

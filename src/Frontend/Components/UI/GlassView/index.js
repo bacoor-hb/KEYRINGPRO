@@ -11,10 +11,11 @@ import useHostSettled from './useHostSettled'
 // device supports liquid glass:
 //   - VARIANT_TINT: the glass tint (iOS 26+ liquid-glass path).
 //   - VARIANT_FALLBACK: real background/border for the plain <View> path.
-// Every variant (default / outline / primary / dangerous) is covered in BOTH.
+// Every variant (default / outline / primary / success / dangerous) is covered in BOTH.
 const VARIANT_TINT = {
   outline: 'transparent',
   primary: Colors.BLUE + 'CC',
+  success: Colors.GREEN_TEXT + 'CC',
   dangerous: Colors.RED + 'CC',
   default: 'rgba(26, 27, 33, 0.15)'
 }
@@ -22,6 +23,7 @@ const VARIANT_TINT = {
 const VARIANT_FALLBACK = {
   outline: { backgroundColor: 'transparent' },
   primary: { backgroundColor: Colors.BLUE },
+  success: { backgroundColor: Colors.GREEN_TEXT },
   dangerous: { backgroundColor: Colors.RED },
   default: {
     backgroundColor: 'rgba(26, 27, 33, 1)',
@@ -42,7 +44,7 @@ export const getVariantFallback = (variant = 'default') =>
 // directly so the surface sizes itself from its content.
 /**
  * @param {'clear' | string} [effect] - liquid glass effect type
- * @param {'default' | 'outline' | 'primary' | 'dangerous'} [variant] - color variant
+ * @param {'default' | 'outline' | 'primary' | 'success' | 'dangerous'} [variant] - color variant
  * @param {StyleProp<ViewStyle>} [style] - container style
  * @param {string} [tintColor] - override glass tint color
  * @param {boolean} [disableLiquidGlass] - force plain View fallback

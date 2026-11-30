@@ -1,6 +1,7 @@
 import React, { memo } from 'react'
 import { View } from 'react-native'
 import I18n from 'assets/Lang'
+import { formatDate } from 'common/function'
 import MyText from 'frontend/Components/UI/MyText'
 import styles from './styles'
 
@@ -26,7 +27,7 @@ const formatDayLabel = (ts) => {
   const oneDay = 24 * 60 * 60 * 1000
   if (day === today) return I18n.t('v2.common.today')
   if (day === today - oneDay) return I18n.t('v2.common.yesterday')
-  return new Date(day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  return formatDate(day, 'MM/DD/YYYY')
 }
 
 // Centered day label rendered between messages from different days.

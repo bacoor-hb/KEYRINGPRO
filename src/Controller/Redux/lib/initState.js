@@ -14,6 +14,17 @@ var initState = {
   // offline UI (e.g. TokenList dimmed balance + noInternet icon) doesn't flash on
   // cold start before the first connectivity event lands.
   internetInit: true,
+  // Polymarket geoblock check for the current IP (common/polymarketGeoblock).
+  // status: 'idle' | 'checking' | 'success' | 'failed'. Anything but a
+  // 'success' with blocked === false reads as blocked (fail-closed).
+  predictionGeoblockInit: {
+    status: 'idle',
+    blocked: true,
+    country: '',
+    region: '',
+    attempt: 0,
+    checkedAt: null
+  },
   boolFalseInit: false,
   boolTrueInit: true,
   coinPriceInit: {
@@ -48,11 +59,19 @@ var initState = {
   aiSearchHistory: {},
   addressRegisteredLiquidity: [],
   addressDeletedLiquidity: {},
+  // EIP-7702 delegations the user acknowledged in the Caution drawer ("I
+  // understood") — PERSISTED. Snapshot of the delegations seen at that moment:
+  // { [lowercased_address]: { [chainId]: delegateAddress } }
+  // A chain / delegate not in the snapshot shows the caution again.
+  account7702Acknowledged: {},
   // Last known liquidity data per registered address:
   // { [addressKey]: { pools: [], tokensDetail: [], coinPool: {} } }
   // Rehydrated from AsyncStorage before the first render (see App.hydrateReduxFromStorage),
   // so the Liquidity screen reopens showing the previous data instead of a loader.
   liquidityData: {},
+
+  // KEYRING ONE status + orders, keyed `${env}:${address}` (see common/keyringOneCache).
+  keyringOneCache: {},
 
   // Migration flags for app version updates
   migrationFlags: {
@@ -95,6 +114,23 @@ var initState = {
   //   }
   // }
   accountTokenList: {},
+
+  // EIP-7702 delegation per account — persisted in AsyncStorage (debounced,
+  // `isLoading` stripped) so a cold start shows the last result until the new
+  // check lands; an account is fully checked once per app launch, when first shown; a
+  // chain enabled later is checked on its own, a disabled chain is removed.
+  // Filled by checkAccount7702OnShow (src/Services/Account7702)
+  // for the accounts the user opens.
+  // {
+  //   [lowercased_address]: {
+  //     chains: { [chainId]: delegateAddress }, // chains where the address IS 7702-delegated
+  //     checkedChainIds: number[], // chains the last refresh attempted
+  //     failedChainIds: number[],  // chains whose getCode failed (unknown, not "not delegated")
+  //     isLoading: boolean,
+  //     lastSyncedAt: number       // epoch ms the last refresh settled
+  //   }
+  // }
+  account7702: {},
 
   activeAccount: {
     account: {}, // account current when to user selected an Account

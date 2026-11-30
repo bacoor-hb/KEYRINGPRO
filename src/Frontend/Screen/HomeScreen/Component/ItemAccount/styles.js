@@ -1,4 +1,4 @@
-import { Colors, pixelByWidth, width } from 'common/styles'
+import { Colors, getSizeImgSquare, pixelByWidth, sizeImageSquare, width } from 'common/styles'
 import { StyleSheet } from 'react-native'
 
 const buildStyles = () => {
@@ -33,6 +33,16 @@ const buildStyles = () => {
       maxWidth: width(45),
       color: Colors.TEXT_LOW,
       textAlign: 'right'
+    },
+    keyringOneIcon: {
+      width: getSizeImgSquare('medium'),
+      height: getSizeImgSquare('medium')
+    },
+    // Same corner and offset as the view-only badge of AvatarAccount.
+    keyringOneFilledBadge: {
+      position: 'absolute',
+      right: -sizeImageSquare(6),
+      bottom: -sizeImageSquare(6)
     }
 
   })

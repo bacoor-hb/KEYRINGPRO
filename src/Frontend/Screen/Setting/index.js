@@ -8,8 +8,10 @@ import ChangeRegionalCurrency from './Component/ChangeRegionalCurrency'
 import CustomRpc from './Component/CustomRpc'
 import RestWallet from './Component/Reset'
 import Information from './Component/Information'
+import DevMode, { DEV_MODE_MENU_KEY } from './Component/DevMode'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
 import { bindActionCreators } from 'redux'
+import { updateKeyringOneLanguage } from 'common/keyringOneDevice'
 
 class SettingScreen extends BaseContainer {
   constructor (props) {
@@ -21,6 +23,8 @@ class SettingScreen extends BaseContainer {
   handleChooseLanguage = async (locale) => {
     const { setLanguage } = this.props
     setLanguage(locale)
+    // KEYRING ONE trade notifications follow the app language (current environment only).
+    updateKeyringOneLanguage(locale)
   }
 
   handleMenu= (key) => {
@@ -42,7 +46,10 @@ class SettingScreen extends BaseContainer {
         popup = <RestWallet />
         break
       case NAME_SCREEN.information:
-        popup = <Information />
+        popup = <Information _this={this} />
+        break
+      case DEV_MODE_MENU_KEY:
+        popup = <DevMode _this={this} />
         break
     }
     this.openDrawer({

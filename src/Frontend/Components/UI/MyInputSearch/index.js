@@ -1,5 +1,5 @@
 import React, { useState, useContext } from 'react'
-import { View, TextInput, TouchableOpacity } from 'react-native'
+import { View, TextInput, TouchableOpacity, Keyboard } from 'react-native'
 import { ThemeContext } from 'frontend/Contexts/ThemeContext'
 import { MODE_THEME } from 'common/constants/app'
 import MyText from 'frontend/Components/UI/MyText'
@@ -55,6 +55,7 @@ const MyInputSearch = ({
 
   const togglePasswordVisibility = () => {
     setIsPasswordVisible(!isPasswordVisible)
+    Keyboard.dismiss()
   }
 
   // If isPassword is true, we manage the visibility.

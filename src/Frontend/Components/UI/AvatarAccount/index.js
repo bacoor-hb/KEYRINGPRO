@@ -23,13 +23,9 @@ const BLOCKIE_GRID = 4
 const AvatarAccount = ({ account, noShowAccountType = false, size = getSizeImgSquare('medium'), chainId }) => {
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false)
 
-  // View-only accounts never show a registered address-book avatar — always fall
-  // back to the default blockie derived from the address.
-  const isViewOnly = account?.accountType === ACCOUNT_TYPE.VIEW_ONLY
-  const registeredAvatar = useSelector(
+  const addressBookAvatar = useSelector(
     (state) => (state.addressBookInfo?.[lowerCase(account.address)]?.info?.avatar || '').trim()
   )
-  const addressBookAvatar = isViewOnly ? '' : registeredAvatar
 
   const isSvgAvatar = addressBookAvatar.startsWith(SVG_DATA_PREFIX)
   const svgXml = isSvgAvatar

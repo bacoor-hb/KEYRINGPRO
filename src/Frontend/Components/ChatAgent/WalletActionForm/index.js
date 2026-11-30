@@ -465,6 +465,7 @@ export default function WalletActionForm ({
       // read for the payment is handed back to the send — a keycard user taps the
       // card once for the whole action instead of twice.
       onKey: lendKey,
+      language,
       path: x402Path,
       query: { action: props?.action, chainId: rawChainId, from: walletAddress, ...values },
       walletAddress,
@@ -482,7 +483,7 @@ export default function WalletActionForm ({
         })
       })
     })
-  }, [x402Path, rawChainId, chainId, walletAddress, props?.action, values, parameters, spend, markX402Paid])
+  }, [x402Path, rawChainId, chainId, walletAddress, props?.action, values, parameters, spend, markX402Paid, language])
 
   // Tx lifecycle (sign → broadcast → confirm) lives in the shared hook, so this
   // form renders the same timeline as every other tx screen. `txState` is any
@@ -746,8 +747,12 @@ export default function WalletActionForm ({
                       <TouchableOpacity
                         key={p}
                         activeOpacity={0.7}
+                        // shiftedBy(-2), not div(100): div rounds HALF_UP to 20
+                        // decimals, so a spendable with more digits (the core's
+                        // float `balance − gas`) could round 100% ABOVE itself and
+                        // trip "Insufficient balance". A shift is exact.
                         onPress={() =>
-                          setValue(f, toFixedDown(spendableBn.times(p).div(100), amountDecimals))}
+                          setValue(f, toFixedDown(spendableBn.times(p).shiftedBy(-2), amountDecimals))}
                       >
                         <GlassView interactive style={styles.quickChip}>
                           <MyText variant='small' className=''>{p}%</MyText>

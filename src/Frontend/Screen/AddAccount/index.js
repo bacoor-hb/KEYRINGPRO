@@ -7,7 +7,7 @@ import BaseContainer from 'frontend/Container/BaseContainer'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
 import ReduxService from 'common/redux'
 import { createNewWalletDataV2, importPrivateKey, lowerCase } from 'common/function'
-import { registerViewOnlyAccount } from 'common/wallet'
+import { isKeyNotSavedError, registerViewOnlyAccount } from 'common/wallet'
 import { NavigationActions } from 'src/navigation/NavigationService'
 import Page from './page'
 import CreateAccountModal from 'frontend/Components/AddAccountModals/CreateAccountModal'
@@ -31,6 +31,9 @@ class AddAccountScreen extends BaseContainer {
       this.addActiveEvmChainId(1)
       return evmAccount
     } catch (error) {
+      if (isKeyNotSavedError(error)) {
+        this.showAlert(I18n.t('v2.keyCard.somethingError'), '', { type: true })
+      }
       return null
     }
   }
@@ -49,6 +52,8 @@ class AddAccountScreen extends BaseContainer {
       this.addActiveEvmChainId(1)
       return evmAccount
     } catch (error) {
+      // The import modal shows its own message for a key that could not be saved.
+      if (isKeyNotSavedError(error)) throw error
       return null
     }
   }

@@ -15,6 +15,8 @@ export const parsePositionNftName = (name) => {
 
   const platform = parts[0] || ''
   const feeRaw = parts.find((p) => /%$/.test(p)) || ''
+  // V4 hook pools with a dynamic fee render "Dynamic" in the fee slot instead of a %.
+  const isDynamicFee = !feeRaw && parts.some((p) => p.toLowerCase() === 'dynamic')
   const pair = parts.find((p) => p.includes('/')) || ''
   const range = parts.find((p) => p.includes('<>')) || ''
 
@@ -27,18 +29,19 @@ export const parsePositionNftName = (name) => {
     priceUpper = (upper || '').trim()
   }
 
-  return { name, platform, feePercent, pair, range, priceLower, priceUpper }
+  return { name, platform, feePercent, isDynamicFee, pair, range, priceLower, priceUpper }
 }
 
 const fetchPositionNftName = async ({ queryKey }) => {
-  const [, chainId, tokenId, type] = queryKey
-  const name = await AllChainServices.getPositionNftName(chainId, tokenId, type)
+  const [, chainId, tokenId, type, protocol] = queryKey
+  const name = await AllChainServices.getPositionNftName(chainId, tokenId, type, protocol)
   return parsePositionNftName(name)
 }
 
 // Reads + parses the position NFT name. Saved per position so the parsed parts survive
 // an app restart and show instantly while the on-chain call refetches.
-const useGetPositionNftName = (chainId, tokenId, type = typeLiquidityPool.uniswap, owner) => {
+// protocol: 'v4' for Uniswap V4 positions (multisig flow); omitted → V3, as before.
+const useGetPositionNftName = (chainId, tokenId, type = typeLiquidityPool.uniswap, owner, protocol) => {
   // Stored under the position's account, alongside its chart and info. No poolId here —
   // the NFT name belongs to the token, so the key omits the part the caller doesn't have.
   const owners = useMemo(() => [owner], [owner])
@@ -46,7 +49,7 @@ const useGetPositionNftName = (chainId, tokenId, type = typeLiquidityPool.uniswa
   const persisted = useLiquidityPositionData(owners, positionKey, 'nftName')
 
   const { data, isLoading } = useQuery(
-    ['getPositionNftName', chainId, tokenId, type],
+    ['getPositionNftName', chainId, tokenId, type, protocol],
     fetchPositionNftName,
     {
       enabled: chainId != null && tokenId != null,

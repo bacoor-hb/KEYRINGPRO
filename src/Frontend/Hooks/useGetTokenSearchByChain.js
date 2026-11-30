@@ -5,13 +5,12 @@ import { isNativeToken } from 'common/tokens'
 import Config from 'react-native-config'
 import { sanitizeUrl } from 'common/function'
 import { resolveKeyringTokenPriceUSD } from 'src/Services/TokenListV2'
-const getData = async ({ queryKey }) => {
-  try {
-    let [, chainId, optionSearch] = queryKey
+import { getTokenSearchKeys } from 'common/constants/tokenSearch'
 
-    if (typeof optionSearch === 'string' && isNativeToken(optionSearch)) {
-      optionSearch = zeroAddress
-    }
+// One call to `/token-list/all`. Returns the raw token array ([] on error, so a
+// failed alias call never hides the results of the other aliases).
+const fetchTokenList = async (chainId, optionSearch) => {
+  try {
     const baseUrl = `${Config.KEYRING_API}/token-list/all`
 
     let url = `${baseUrl}?chainId=${chainId}`
@@ -26,16 +25,38 @@ const getData = async ({ queryKey }) => {
         }
       })
     } else if (optionSearch) {
-      url += `&key=${optionSearch}`
+      // Encoded so non-ASCII keys such as "USD₮0" reach the API intact.
+      url += `&key=${encodeURIComponent(optionSearch)}`
     }
 
     const res = await fetch(sanitizeUrl(url))
-
     const data = await res.json()
+    return Object.values(data?.result || {})
+  } catch {
+    return []
+  }
+}
 
-    const result = data.result || {}
-    let arr = Object.values(result)
+const getData = async ({ queryKey }) => {
+  try {
+    let [, chainId, optionSearch] = queryKey
 
+    if (typeof optionSearch === 'string' && isNativeToken(optionSearch)) {
+      optionSearch = zeroAddress
+    }
+
+    // Text search: a token with several spellings (TOKEN_SEARCH_ALIAS_GROUPS,
+    // e.g. "USD₮0" / "USDT0") is searched under every spelling at the same time.
+    // Results keep the key order, so the spelling the user typed comes first.
+    const searchList = typeof optionSearch === 'string' && optionSearch
+      ? getTokenSearchKeys(optionSearch)
+      : [optionSearch]
+
+    const results = await Promise.all(searchList.map(search => fetchTokenList(chainId, search)))
+    let arr = results.flat()
+
+    // Dedupe by address — a token returned by several alias calls keeps the
+    // position of its first appearance.
     arr = Array.from(
       new Map(arr.map(item => [item.address, item])).values()
     )

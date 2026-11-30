@@ -5,6 +5,7 @@ import { connect } from 'react-redux'
 import Page from './page'
 import RegisterAddress from './Component/RegisterAddress'
 import DetailPool from './Component/DetailPool'
+import MultisigDetailPool from './Component/MultisigDetailPool'
 import MyButton from 'frontend/Components/UI/MyButton'
 import InfoAccountHeader from 'frontend/Components/UI/InfoAccountHeader'
 import { getActiveLiquidityAddress } from 'common/function'
@@ -39,6 +40,20 @@ class LiquidityManagement extends BaseContainer {
           tokenInfo0={tokenInfo0}
           tokenInfo1={tokenInfo1}
           dataListAddressCoinPoolChecked={dataListAddressCoinPoolChecked}
+        />
+      ),
+      scrollView: false
+    })
+  }
+
+  // Multisig position detail — same drawer, multisig data source (see MultisigDetailPool).
+  handleOpenMultisigDetail = (item, tokenInfo0, tokenInfo1) => {
+    this.openDrawer({
+      children: (
+        <MultisigDetailPool
+          item={item}
+          tokenInfo0={tokenInfo0}
+          tokenInfo1={tokenInfo1}
         />
       ),
       scrollView: false

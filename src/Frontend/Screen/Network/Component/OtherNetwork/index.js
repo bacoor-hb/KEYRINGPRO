@@ -267,7 +267,7 @@ const OtherNetwork = ({ _this }) => {
         </View>
 
       </ContainerAnchor>
-      <View style={{ height: PADDING_TOP_CONTAINER_DRAWER }} />
+      {ISIOS && <View style={{ height: PADDING_TOP_CONTAINER_DRAWER }} />}
 
       <FlatList
         style={[styles.scrollList, { paddingTop: heightAnchorHeader - PADDING_TOP_CONTAINER_DRAWER }]}

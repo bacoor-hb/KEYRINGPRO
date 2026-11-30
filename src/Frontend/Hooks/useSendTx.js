@@ -573,9 +573,9 @@ export default function useSendTx ({ from, chainId, buildTxs, onResult, fallback
     } catch (err) {
       setSettledLive(true)
       setStatus(TX_STATUS.ERROR)
-      // formatWeb3Error, never err.message: a viem error's message carries the
-      // RPC URL (API key and all) plus the signed request body, and this string
-      // is both rendered and persisted into the chat history.
+      // formatWeb3Error, not err.message: the raw library message carries
+      // request metadata, while this string is rendered and persisted into the
+      // chat history, so it should be the short reason only.
       const reason = formatWeb3Error(err, fallbackError)
       setError(reason)
       onResult?.({ success: false, error: reason, txHash: hash })

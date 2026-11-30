@@ -33,16 +33,19 @@ export const stripFilters = (xml) =>
 // `sanitizeFilters` is opt-in: SvgLoader is shared, so by default every caller
 // keeps the untouched SvgUri path. Only callers that knowingly render
 // filter-heavy remote SVGs (e.g. the Other Networks chain list) pass it.
+// On Mac filters are always stripped: they render through Core Image, which opens
+// the Metal shader cache whose file lock makes macOS terminate the app on suspend.
 const SvgLoader = ({ uri, defaultImage, sanitizeFilters = false, ...props }) => {
   const { data, isLoading } = useQuery(['SVG_LOADER', uri], () => fetchSvg(uri))
 
   const svgText = data?.data
   const hasFilter = typeof svgText === 'string' && svgText.includes('<filter')
-  // Only switch to the (sanitized) SvgXml path when opted in AND filters are
+  const shouldStrip = sanitizeFilters || ISMAC
+  // Only switch to the (sanitized) SvgXml path when stripping AND filters are
   // present — every other SVG stays on the exact same SvgUri path.
   const safeXml = useMemo(
-    () => (sanitizeFilters && hasFilter ? stripFilters(svgText) : null),
-    [sanitizeFilters, hasFilter, svgText]
+    () => (shouldStrip && hasFilter ? stripFilters(svgText) : null),
+    [shouldStrip, hasFilter, svgText]
   )
 
   if (data?.isError || isLoading) {

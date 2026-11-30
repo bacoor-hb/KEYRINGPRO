@@ -4,13 +4,14 @@ import Clipboard from '@react-native-clipboard/clipboard'
 import I18n from 'assets/Lang'
 import images from 'assets/Image'
 import MyIcon from '../MyIcon'
-import { pixelByWidth } from 'common/styles'
+import { getSizeImgSquare, pixelByWidth } from 'common/styles'
 import { convertAddressArrToString } from 'common/function'
 import { ACCOUNT_TYPE } from 'common/constants/account'
 import MyTextTicker from '../MyTextTicker'
 import { useSelector } from 'react-redux'
 import { zeroAddress } from 'viem'
 import useIsContractAddress from 'frontend/Hooks/useIsContractAddress'
+import { useAccount7702 } from 'frontend/Hooks/useListAccount7702'
 
 // Pass `showAlert` (the screen's BaseContainer.showAlert) to make the header
 // tappable: tapping copies the address and shows the standard "copied" toast.
@@ -27,6 +28,11 @@ import useIsContractAddress from 'frontend/Hooks/useIsContractAddress'
 // `addressRegisteredLiquidity`, never in `accountListRedux`. The account lookup can
 // only ever answer "no" for it, so without this the badge could never show — not
 // even for an LP address that really is a contract.
+//
+// A "7702" badge is shown next to the address when the shown account is an
+// EIP-7702-delegated wallet account (hot / keycard EVM, never view-only). It only
+// READS the last (persisted) check from account7702Redux — it never triggers a
+// check, so the "checked once per app launch" rule of the 7702 feature holds.
 const InfoAccountHeader = ({ infoAccount, showAlert, showContractBadge = true, alwaysCheckContract = false }) => {
   const { activeAccount } = useSelector(state => state)
   const accountList = useSelector(state => state.accountListRedux)
@@ -56,6 +62,9 @@ const InfoAccountHeader = ({ infoAccount, showAlert, showContractBadge = true, a
     enabled: showContractBadge && (alwaysCheckContract || isViewOnly)
   })
 
+  // Read-only (enabled: false): an address not in the wallet has no entry -> no badge.
+  const { is7702 } = useAccount7702(shownAccount ? address : '', { enabled: false })
+
   /**
    * Temporarily disable based on https://trello.com/c/R99xiYHp
    */
@@ -76,9 +85,21 @@ const InfoAccountHeader = ({ infoAccount, showAlert, showContractBadge = true, a
     >
       <MyTextTicker fontWeight={700} variant='subTitle'>{infoAccount?.name || account?.name || `Account ${(account?.indexAccount || 0) + 1}`}</MyTextTicker>
       <View style={styles.addressRow}>
-        <MyTextTicker className='text-medium'>{convertAddressArrToString([address])}</MyTextTicker>
-        {isContract && (
-          <MyIcon uri={images.UIV2.icons.icon_CA} variant='small' />
+        {/* Wrapper is needed: MyTextTicker's style only reaches its inner Text */}
+        <View style={styles.addressText}>
+          <MyTextTicker className='text-medium'>{convertAddressArrToString([address])}</MyTextTicker>
+        </View>
+        {(is7702 || isContract) && (
+          <View style={styles.badge}>
+            <MyIcon
+              uri={
+                is7702 ? images.UIV2.icons.icon_7702 : images.UIV2.icons.icon_CA
+              }
+              variant='small'
+              // set width of icon 7702 to be 1.35 times larger than icon CA
+              style={{ width: getSizeImgSquare('small') * (is7702 ? 1.35 : 1) }}
+            />
+          </View>
         )}
       </View>
     </Container>
@@ -89,7 +110,15 @@ const styles = StyleSheet.create({
   addressRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: pixelByWidth(6)
+    gap: pixelByWidth(6),
+    maxWidth: '100%'
+  },
+  // Address shrinks (and marquees) so the badge never overflows into the header's right button
+  addressText: {
+    flexShrink: 1
+  },
+  badge: {
+    flexShrink: 0
   }
 })
 

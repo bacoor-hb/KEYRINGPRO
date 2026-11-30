@@ -17,4 +17,13 @@ export default class PageReduxAction {
       payload
     }
   }
+
+  // Polymarket geoblock result for the current IP. In-memory only (not
+  // persisted) — the IP is checked again on every app start.
+  static setPredictionGeoblock (payload) {
+    return {
+      type: KEY_PAGE.SET_PREDICTION_GEOBLOCK,
+      payload
+    }
+  }
 }

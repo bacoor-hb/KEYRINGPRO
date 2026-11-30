@@ -1,7 +1,8 @@
+import { privateKeyToAccount } from 'viem/accounts'
 import ReduxService from './redux'
 import { deepRemoveFields, isObject, isValidEVMAddressFormat, lowerCase } from './function'
 import { chainType } from './constants/chain'
-import { getDataFromSecureStorage, storeDataToSecureStorage } from './storage/secureStorage'
+import { getDataFromSecureStorage, readDataFromSecureStorage, SECURE_READ_STATUS, storeDataToSecureStorage } from './storage/secureStorage'
 import { KEYSTORE } from './constants/redux'
 import {
   hasPassword as vaultHasPassword,
@@ -144,27 +145,112 @@ export const getPrivateKeyByAddress = (address, include0x = false) => {
   }
 }
 
+// True when `privateKey` is a valid private key whose address is `address`.
+export const isPrivateKeyOfAddress = (privateKey, address) => {
+  try {
+    return !!privateKey && lowerCase(privateKeyToAccount(add0xToPrivateKey(privateKey)).address) === lowerCase(address)
+  } catch (error) {
+    return false
+  }
+}
+
+// Same key, whatever its 0x prefix or hex case.
+export const isSamePrivateKey = (a, b) => (
+  typeof a === 'string' &&
+  typeof b === 'string' &&
+  lowerCase(remove0xFromPrivateKey(a)) === lowerCase(remove0xFromPrivateKey(b))
+)
+
+/** `code` of the error thrown when creating / importing an account could not save its key. */
+export const KEY_NOT_SAVED_ERROR_CODE = 'KEY_NOT_SAVED'
+
+export const createKeyNotSavedError = () => {
+  const error = new Error('The private key could not be saved on this device')
+  error.code = KEY_NOT_SAVED_ERROR_CODE
+  return error
+}
+
+export const isKeyNotSavedError = (error) => error?.code === KEY_NOT_SAVED_ERROR_CODE
+
+// The private key map, or null when it can't be read (it must not be written then).
+const readPrivateKeyList = () => {
+  const { status, value } = readDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS)
+  if (status === SECURE_READ_STATUS.MISSING) {
+    return {}
+  }
+  if (status === SECURE_READ_STATUS.FOUND && isObject(value) && !Array.isArray(value)) {
+    return value
+  }
+  return null
+}
+
+// The key an entry gives back (a vault entry is decrypted), or null.
+const readKeyEntry = (entry) => {
+  if (!isEncryptedEntry(entry)) {
+    return typeof entry === 'string' ? entry : null
+  }
+  try {
+    return vaultDecryptPrivateKey(entry)
+  } catch (error) {
+    return null
+  }
+}
+
+/**
+ * Whether an existing key entry should be replaced by `privateKey`: when it
+ * does not give that key back (it can't be decrypted, or holds something else).
+ * An encrypted entry is kept while the vault is not unlocked, since it can't be
+ * checked (and is never stored back as plain text).
+ */
+const shouldReplaceKeyEntry = (entry, privateKey) => {
+  if (isEncryptedEntry(entry) && !vaultIsUnlocked()) {
+    return false
+  }
+  return !isSamePrivateKey(readKeyEntry(entry), privateKey)
+}
+
+/**
+ * Save a hot account's private key in LIST_PRIVATE_KEY_BY_ADDRESS (encrypted
+ * with the vault when a password is set), then read it back.
+ * - An address that already has an entry keeps it, unless the entry does not
+ *   give back this key (see `shouldReplaceKeyEntry`).
+ * - The key map is never written when it can't be read.
+ *
+ * @param {string} address
+ * @param {string} privateKey
+ * @returns {boolean} true when the entry for `address` gives back `privateKey`
+ *   (or is an encrypted entry kept because no password is set); false when
+ *   `privateKey` is not the key of `address`, the vault is locked (an unlock is
+ *   requested), the key map can't be read, or the write or read-back fails
+ */
 export const storePrivateKeyByAddress = (address, privateKey) => {
   try {
-    const listPrivateKeyByAddress = getDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, {})
-    if (listPrivateKeyByAddress?.[lowerCase(address)]) {
+    if (!isPrivateKeyOfAddress(privateKey, address)) {
+      return false
+    }
+    const hasPassword = vaultHasPassword()
+    if (hasPassword && !vaultIsUnlocked()) {
+      vaultRequestUnlock()
+      return false
+    }
+    const listPrivateKeyByAddress = readPrivateKeyList()
+    if (!listPrivateKeyByAddress) {
+      return false
+    }
+
+    const addressKey = lowerCase(address)
+    const existingEntry = listPrivateKeyByAddress[addressKey]
+    if (existingEntry && !shouldReplaceKeyEntry(existingEntry, privateKey)) {
       return true
     }
 
-    let value = privateKey
-    if (vaultHasPassword()) {
-      if (!vaultIsUnlocked()) {
-        vaultRequestUnlock()
-        return false
-      }
-      value = vaultEncryptPrivateKey(privateKey)
+    listPrivateKeyByAddress[addressKey] = hasPassword ? vaultEncryptPrivateKey(privateKey) : privateKey
+    if (!storeDataToSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, listPrivateKeyByAddress)) {
+      return false
     }
-
-    listPrivateKeyByAddress[lowerCase(address)] = value
-    storeDataToSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, listPrivateKeyByAddress)
-    return true
+    const storedList = readPrivateKeyList()
+    return !!storedList && isSamePrivateKey(readKeyEntry(storedList[addressKey]), privateKey)
   } catch (error) {
-    // throw error
     return false
   }
 }
@@ -282,10 +368,11 @@ export const migratePrivateKeyToSeparateSecureDataInSecureStorage = async () => 
       return
     }
 
-    let listPrivateKeyByAddress = getDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, {})
-
-    if (!isObject(listPrivateKeyByAddress)) {
-      listPrivateKeyByAddress = {}
+    // A key map that can't be read is left as it is; the keys stay on the
+    // account list (still read from there) until a later launch can move them.
+    const listPrivateKeyByAddress = readPrivateKeyList()
+    if (!listPrivateKeyByAddress) {
+      return
     }
 
     // Get list private key from key SET_ACCOUNT_LIST (accountListRedux)

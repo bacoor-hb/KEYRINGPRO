@@ -16,6 +16,30 @@ const MyBgBlur = ({ styleBlur, style, defaultColor = 'transparent', fallbackColo
   const SCRIM_FADE = height / 2
   const SCRIM_LOCATIONS = [0, SCRIM_FADE / (SCRIM_FADE + height), 0.8, 1]
 
+  /**
+   * Blur layer for the current platform: progressive blur on iOS (Mac included),
+   * plain fallback color on Android.
+   * @returns {JSX.Element}
+   */
+  const renderBlur = () => {
+    if (!ISIOS) {
+      return <View style={{ width: width, height: '100%', backgroundColor: fallbackColor }} />
+    }
+    return (
+      <ProgressiveBlurView
+        blurType='dark'
+        blurAmount={2}
+        overlayColor={defaultColor}
+        direction='blurredTopClearBottom'
+        reducedTransparencyFallbackColor={fallbackColor}
+        style={[{
+          height: height * 1.4
+
+        }]}
+      />
+    )
+  }
+
   return (
     <View
       style={[
@@ -49,23 +73,7 @@ const MyBgBlur = ({ styleBlur, style, defaultColor = 'transparent', fallbackColo
           mergeStyle(styleBlur)
         ]}
       >
-        {
-          ISIOS ? (
-            <ProgressiveBlurView
-              blurType='dark'
-              blurAmount={2}
-              overlayColor={defaultColor}
-              direction='blurredTopClearBottom'
-              reducedTransparencyFallbackColor={fallbackColor}
-              style={[{
-                height: height * 1.4
-
-              }]}
-            />
-          ) : (
-            <View style={{ width: width, height: '100%', backgroundColor: fallbackColor }} />
-          )
-        }
+        {renderBlur()}
 
       </View>
       {

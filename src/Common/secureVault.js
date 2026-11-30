@@ -1,5 +1,5 @@
 import { Buffer } from 'buffer'
-import { getDataFromSecureStorage, storeDataToSecureStorage } from './storage/secureStorage'
+import { getDataFromSecureStorage, readDataFromSecureStorage, SECURE_READ_STATUS, storeDataToSecureStorage } from './storage/secureStorage'
 import { KEYSTORE } from './constants/redux'
 import { NAME_SCREEN } from './constants/navigation'
 import { NavigationActions } from 'src/navigation/NavigationService'
@@ -123,9 +123,20 @@ const migratePlaintextEntries = () => {
   }
 }
 
+// A first-time password is written only when the vault markers and the key map
+// can be read: a store that can't be read may still hold a vault and entries
+// encrypted under it. Setting the password again over a readable vault is
+// allowed (e.g. Welcome: password set, then the create-account sheet closed).
+const canSetFirstPassword = () => (
+  [KEYSTORE.VAULT_SALT, KEYSTORE.VAULT_VERIFY, KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS]
+    .every((key) => readDataFromSecureStorage(key).status !== SECURE_READ_STATUS.ERROR)
+)
+
 // First-time password set: generate salt, derive key, persist VAULT_VERIFY, migrate plaintext PKs.
+// Refused (false) when the vault state can't be read (see canSetFirstPassword).
 export const setPasswordFirstTime = async (password) => {
   if (!password) return false
+  if (!canSetFirstPassword()) return false
   const salt = randomBytes(SALT_LENGTH)
   const key = await derive(password, salt)
   const verify = encryptWithKey(VERIFY_PLAINTEXT, key)
@@ -160,34 +171,28 @@ export const submitPassword = async (password) => {
   return true
 }
 
-// Disable password: decrypt all entries back to plaintext, clear salt/verify + RAM cache.
-export const removePassword = async () => {
-  if (!vaultEncryptionKey) return false
-  try {
-    const list = getDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, {})
-    let changed = false
-    for (const addr of Object.keys(list)) {
-      const entry = list[addr]
-      if (isEncryptedEntry(entry)) {
-        list[addr] = decryptWithKey(entry, vaultEncryptionKey)
-        changed = true
+// Write each { key, next } in order. When a write fails, the values already
+// written are put back to `previous` (newest first) and false is returned.
+const writeAllOrRestore = (writes) => {
+  for (let i = 0; i < writes.length; i++) {
+    if (!storeDataToSecureStorage(writes[i].key, writes[i].next)) {
+      for (let j = i - 1; j >= 0; j--) {
+        storeDataToSecureStorage(writes[j].key, writes[j].previous)
       }
+      return false
     }
-    if (changed) {
-      storeDataToSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, list)
-    }
-    storeDataToSecureStorage(KEYSTORE.VAULT_SALT, '')
-    storeDataToSecureStorage(KEYSTORE.VAULT_VERIFY, null)
-    clearVault()
-    return true
-  } catch (error) {
-    return false
   }
+  return true
 }
 
 // Re-key the vault: verify oldPassword, derive a new key from newPassword,
 // re-encrypt every entry in LIST_PRIVATE_KEY_BY_ADDRESS, then rotate
 // VAULT_SALT/VAULT_VERIFY and the cached in-memory key.
+// - Nothing is written when the key map can't be read or an entry can't be
+//   re-encrypted.
+// - The key map, salt and verify blob are written in that order; if a write
+//   fails, the earlier ones are put back so the stored vault keeps matching the
+//   old password, and the in-memory key is left unchanged.
 export const changePassword = async (oldPassword, newPassword) => {
   if (!oldPassword || !newPassword) return false
   const saltB64 = getDataFromSecureStorage(KEYSTORE.VAULT_SALT, '')
@@ -204,24 +209,36 @@ export const changePassword = async (oldPassword, newPassword) => {
   const newSalt = randomBytes(SALT_LENGTH)
   const newKey = await derive(newPassword, newSalt)
 
+  // Read the key map only after the last await: from here to the writes below
+  // nothing else can run, so no key saved meanwhile is left out.
+  const { status, value } = readDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS)
+  if (status === SECURE_READ_STATUS.ERROR) return false
+  const oldList = status === SECURE_READ_STATUS.FOUND ? value : {}
+  if (!oldList || typeof oldList !== 'object' || Array.isArray(oldList)) return false
+
+  const newList = {}
   try {
-    const list = getDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, {})
-    for (const addr of Object.keys(list)) {
-      const entry = list[addr]
+    for (const addr of Object.keys(oldList)) {
+      const entry = oldList[addr]
       if (isEncryptedEntry(entry)) {
-        const plain = decryptWithKey(entry, oldKey)
-        list[addr] = encryptWithKey(plain, newKey)
+        newList[addr] = encryptWithKey(decryptWithKey(entry, oldKey), newKey)
       } else if (typeof entry === 'string' && entry) {
-        list[addr] = encryptWithKey(entry, newKey)
+        newList[addr] = encryptWithKey(entry, newKey)
+      } else {
+        newList[addr] = entry
       }
     }
-    storeDataToSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, list)
   } catch (error) {
     return false
   }
 
-  storeDataToSecureStorage(KEYSTORE.VAULT_SALT, newSalt.toString('base64'))
-  storeDataToSecureStorage(KEYSTORE.VAULT_VERIFY, encryptWithKey(VERIFY_PLAINTEXT, newKey))
+  const saved = writeAllOrRestore([
+    { key: KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, next: newList, previous: oldList },
+    { key: KEYSTORE.VAULT_SALT, next: newSalt.toString('base64'), previous: saltB64 },
+    { key: KEYSTORE.VAULT_VERIFY, next: encryptWithKey(VERIFY_PLAINTEXT, newKey), previous: verify }
+  ])
+  if (!saved) return false
+
   vaultEncryptionKey = newKey
   return true
 }

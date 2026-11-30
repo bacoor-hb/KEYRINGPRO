@@ -13,6 +13,7 @@ import MyIcon from 'frontend/Components/UI/MyIcon'
 import BtnBack from 'frontend/Components/UI/BtnBack'
 import images from 'assets/Image'
 import { lowerCase } from 'common/function'
+import { isKeyNotSavedError } from 'common/wallet'
 import CreatedAccountSummary from '../CreatedAccountSummary'
 import useDefaultAccountName, { fetchAddressBookName } from '../useDefaultAccountName'
 import styles from './styles'
@@ -67,6 +68,8 @@ const EnterPrivateKeyModal = ({ onSubmit, onSuccess, onBack, successBackEnabled 
   const [privateKey, setPrivateKey] = useState('')
   const [account, setAccount] = useState(null)
   const [isDuplicate, setIsDuplicate] = useState(false)
+  // Valid key, but it could not be saved on this device.
+  const [isKeyNotSaved, setIsKeyNotSaved] = useState(false)
   const accountList = useSelector((s) => s.accountListRedux || [])
   const defaultAccountName = useDefaultAccountName()
   const [accountName, setAccountName] = useState(defaultAccountName)
@@ -141,12 +144,20 @@ const EnterPrivateKeyModal = ({ onSubmit, onSuccess, onBack, successBackEnabled 
     const bookName = await fetchAddressBookName(derivedAddress)
     const finalName = (accountName === defaultAccountName && bookName) ? bookName : accountName
     if (finalName !== accountName) setAccountName(finalName)
-    const evmAccount = await onSubmit?.(privateKey, finalName)
+    let evmAccount = null
+    let keyNotSaved = false
+    try {
+      evmAccount = await onSubmit?.(privateKey, finalName)
+    } catch (error) {
+      keyNotSaved = isKeyNotSavedError(error)
+    }
     setIsLoading(false)
     if (evmAccount) {
       setAccount(evmAccount)
       setMode(MODE.SUCCESS)
       onSuccess?.()
+    } else if (keyNotSaved) {
+      setIsKeyNotSaved(true)
     } else {
       setMode(MODE.ERROR)
     }
@@ -166,6 +177,11 @@ const EnterPrivateKeyModal = ({ onSubmit, onSuccess, onBack, successBackEnabled 
     if (isDuplicate) {
       setPrivateKey('')
       setIsDuplicate(false)
+      return
+    }
+    // Keep the key so the user can try again with Done.
+    if (isKeyNotSaved) {
+      setIsKeyNotSaved(false)
       return
     }
     onBack?.()
@@ -189,10 +205,11 @@ const EnterPrivateKeyModal = ({ onSubmit, onSuccess, onBack, successBackEnabled 
     )
   }
 
-  // Duplicate address — valid key, but the account already exists. Show a
-  // concise message instead of the secp256k1 range explanation below (which is
-  // only relevant to a malformed/out-of-range key).
-  if (isDuplicate) {
+  // Duplicate address (the account already exists) or a key that could not be
+  // saved — valid key either way. Show a concise message instead of the
+  // secp256k1 range explanation below (which is only relevant to a
+  // malformed/out-of-range key).
+  if (isDuplicate || isKeyNotSaved) {
     return (
       <MyViewPage style={styles.container}>
         <TitleDrawer
@@ -211,7 +228,7 @@ const EnterPrivateKeyModal = ({ onSubmit, onSuccess, onBack, successBackEnabled 
         <View style={styles.errorHeader}>
           <MyIcon uri={images.UIV2.icons.failed} variant='large' />
           <MyText className='text-medium' style={styles.errorParagraph}>
-            {I18n.t('v2.accountModal.duplicateAccount')}
+            {I18n.t(isKeyNotSaved ? 'v2.keyCard.somethingError' : 'v2.accountModal.duplicateAccount')}
           </MyText>
         </View>
 

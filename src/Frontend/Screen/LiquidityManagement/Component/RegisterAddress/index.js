@@ -30,7 +30,8 @@ import styles from './styles'
 import { getCheckAddressCoinPool, QUERY_KEY as COIN_POOL_QUERY_KEY } from 'frontend/Hooks/useCheckAddressCoinPool'
 import { QUERY_KEY as POOL_LIST_QUERY_KEY } from 'frontend/Hooks/useGetListPoolLiquidity'
 import { QUERY_KEY as TOKEN_DETAIL_QUERY_KEY } from 'frontend/Hooks/useFetchMulticallDetailToken'
-import { clearLiquidityData } from 'frontend/Hooks/useLiquidityData'
+import { clearLiquidityData, readLiquidityData, writeLiquidityData } from 'frontend/Hooks/useLiquidityData'
+import { checkMultisigContract, QUERY_KEY as MULTISIG_POOL_LIST_QUERY_KEY } from 'frontend/Hooks/useMultisigLiquidity'
 import { queryClient } from 'common/queryClient'
 import { lowerCase, getActiveLiquidityAddress } from 'common/function'
 import { ACCOUNT_TYPE } from 'common/constants/account'
@@ -200,6 +201,8 @@ const RegisterAddress = ({ _this }) => {
   const [address, setAddress] = useState('')
   const [status, setStatus] = useState(REGISTER_STATUS.INPUT)
   const [apiError, setApiError] = useState('')
+  // Which flow registered the address — the success text names its Uniswap version.
+  const [isMultisig, setIsMultisig] = useState(false)
   const trimmed = address.trim()
   const isValidAddress = isAddress(trimmed)
 
@@ -252,6 +255,8 @@ const RegisterAddress = ({ _this }) => {
   const removeActiveAddressOnServer = async () => {
     const previousAddress = getActiveLiquidityAddress(ReduxService.getLiquidityList())
     if (!previousAddress || lowerCase(previousAddress) === lowerCase(trimmed)) return
+    // A multisig address was never added on the pool server, so there is nothing to remove.
+    if (readLiquidityData([previousAddress], 'multisig')) return
 
     const accountList = ReduxService.getAccountList() || []
     const account = accountList.find((item) => lowerCase(item?.address) === lowerCase(previousAddress))
@@ -274,9 +279,14 @@ const RegisterAddress = ({ _this }) => {
     queryClient.removeQueries([POOL_LIST_QUERY_KEY])
     queryClient.removeQueries([TOKEN_DETAIL_QUERY_KEY])
     queryClient.removeQueries([COIN_POOL_QUERY_KEY])
+    queryClient.removeQueries([MULTISIG_POOL_LIST_QUERY_KEY])
 
     const previousAddress = getActiveLiquidityAddress(ReduxService.getLiquidityList())
     if (previousAddress) clearLiquidityData([previousAddress])
+    // Wallet reset / restore clears the registered address but not its saved data, so the
+    // incoming address may still carry an old entry — including a stale multisig flag that
+    // would route a legacy registration to the multisig list. Start it fresh.
+    clearLiquidityData([trimmed])
   }
 
   // Shared success path: persist the registered address and switch the drawer to the
@@ -288,6 +298,27 @@ const RegisterAddress = ({ _this }) => {
     // Drop the previous address's saved data before swapping in the new one.
     clearLiquidityCaches()
 
+    setIsMultisig(false)
+    await saveRegisteredAddress()
+  }
+
+  // Multisig success path: the new address is never added on the pool server (no
+  // add-member) — it's only saved locally. The address it replaces is still un-registered
+  // when it's one of ours (HOT / COLD), same as the legacy path.
+  // The multisig flag is written BEFORE the address so the screen's first render with the
+  // new address already picks the multisig list and never fires the legacy queries.
+  const onRegisterMultisigSuccess = async (multisig) => {
+    // Before clearLiquidityCaches — it reads the previous address's saved multisig flag.
+    await removeActiveAddressOnServer()
+
+    clearLiquidityCaches()
+    writeLiquidityData([trimmed], 'multisig', multisig)
+    setIsMultisig(true)
+    await saveRegisteredAddress()
+  }
+
+  // Shared by both success paths: persist the address, then show the success state.
+  const saveRegisteredAddress = async () => {
     await ReduxService.callDispatchAction(StorageReduxAction.setAddressRegisteredLiquidity([trimmed]))
 
     // Clear any previously-hidden pools for this address. addressDeletedLiquidity is keyed
@@ -328,6 +359,13 @@ const RegisterAddress = ({ _this }) => {
       const registeredAddress = getActiveLiquidityAddress(ReduxService.getLiquidityList())
       if (lowerCase(registeredAddress) === lowerCase(trimmed)) {
         return onRegisterFailed('thisAddressIsAlreadyRegistered')
+      }
+
+      // A known multisig contract takes the multisig flow and skips every check below.
+      // No result (not a multisig, or the check failed) → the legacy flow, unchanged.
+      const multisig = await checkMultisigContract(trimmed)
+      if (multisig) {
+        return await onRegisterMultisigSuccess(multisig)
       }
 
       // Coinpool accounts skip the wallet/LP checks (same as the legacy flow).
@@ -404,7 +442,7 @@ const RegisterAddress = ({ _this }) => {
           />
           <View>
             <MyText className='text-medium' style={styles.descSuccess}>
-              {I18n.t('v2.liquidity.holdsLpTokens')}
+              {I18n.t(isMultisig ? 'v2.liquidity.holdsLpTokensV4' : 'v2.liquidity.holdsLpTokens')}
             </MyText>
             <MyText className='text-medium' style={styles.descSuccess}>
               {I18n.t('v2.liquidity.canBeAdded')}

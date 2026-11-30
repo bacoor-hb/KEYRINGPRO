@@ -7,7 +7,6 @@ import { View, Text, TextInput, TouchableOpacity, Keyboard, Platform, Dimensions
 import { ScrollView } from 'react-native-gesture-handler'
 
 import { useSelector } from 'react-redux'
-import { useQuery } from 'react-query'
 import BigNumber from 'bignumber.js'
 import Clipboard from '@react-native-clipboard/clipboard'
 import MyBalance from 'frontend/Components/UI/MyBalance'
@@ -30,6 +29,7 @@ import FiatBalance from 'frontend/Components/UI/FiatBalance'
 import useGetTokenPrice from 'frontend/Hooks/useGetTokenPrice'
 import useAddressBook from 'frontend/Hooks/useAddressBook'
 import useGetTokensLatestTransactions from 'frontend/Hooks/useGetTokensLatestTransactions'
+import useRecipientCodeType from 'frontend/Hooks/useRecipientCodeType'
 import useCheckMaliciousAddress from 'frontend/Hooks/useCheckMaliciousAddress'
 import useGetRawTxExchange from 'frontend/Hooks/useGetRawTxExchange'
 import useGetBalanceToken from 'frontend/Hooks/useGetBalanceToken'
@@ -46,7 +46,6 @@ import {
   convertBalanceToWei,
   convertWeiToBalance,
   handleOpenUrl,
-  isValidContract,
   isValidEVMAddressFormat as isValidAddress,
   lowerCase
 } from 'common/function'
@@ -111,11 +110,14 @@ const HintRow = ({ icon, className, color, text }) => (
   </View>
 )
 
-const StatusRow = ({ icon, loading, color, className, text, footer }) => (
+// `iconSpace` keeps an empty icon slot so the text lines up with the row above.
+const StatusRow = ({ icon, loading, iconSpace, color, className, text, footer }) => (
   <View style={styles.statusRow}>
     {loading
       ? <View style={styles.statusIcon}><MyDotsLoading source={images.threeDotsWhiteLoading} /></View>
-      : (icon ? <MyIcon uri={icon} variant='small' resizeMode='contain' /> : null)}
+      : (icon
+        ? <MyIcon uri={icon} variant='small' resizeMode='contain' />
+        : (iconSpace ? <View style={styles.statusIcon} /> : null))}
     <View style={styles.statusTextCol}>
       <MyText variant='small' className={className} style={color ? { color } : undefined}>{text}</MyText>
       {footer}
@@ -225,11 +227,8 @@ const SwapAndSendSubmit = ({ _this }) => {
     [accountListRedux, recipientAddress]
   )
 
-  const { data: isContractAddr, isLoading: isLoadingContract } = useQuery(
-    ['isRecipientContract', recipientAddress, chainId],
-    () => isValidContract(chainId, recipientAddress),
-    { enabled: !isOwnAccount && isValidAddress(recipientAddress) && !!chainId }
-  )
+  // Contract / EIP-7702 classification of the recipient on this chain (see the hook).
+  const { isContract: isContractAddr, is7702: isRecipient7702, isLoading: isLoadingContract } = useRecipientCodeType(recipientAddress, chainId, { isOwnAccount })
 
   const { statusAddressTo, typeStatusAddressTo, isLoading: isLoadingHistory } = useGetTokensLatestTransactions(
     userAddress, recipientAddress, isAddressErr, I18n.t('Content.invalidAddr'), chainId, isContractAddr
@@ -982,7 +981,7 @@ const SwapAndSendSubmit = ({ _this }) => {
     return impactPercent
   }
 
-  const renderAddressStatus = () => {
+  const renderMainAddressStatus = () => {
     if (isAddressErr) return <StatusRow className='text-red' text={I18n.t('Content.invalidAddr')} />
     if (!recipientAddress) return null
     if (isOwnAccount) return <StatusRow icon={images.UIV2.icons.informationWhite} className='text-white' text={I18n.t('v2.sendToken.inThisWallet')} />
@@ -1010,6 +1009,20 @@ const SwapAndSendSubmit = ({ _this }) => {
       return <StatusRow icon={images.UIV2.icons.informationWhite} className='text-white' text={I18n.t('v2.sendToken.firstTransfer')} />
     }
     return null
+  }
+
+  // A 7702-delegated recipient gets an extra note under the main status, in every case
+  // except a suspicious address (that warning is shown on its own).
+  const renderAddressStatus = () => {
+    const mainStatus = renderMainAddressStatus()
+    const show7702 = isRecipient7702 && !isAddressErr && !isCheckingRecipient && !isMaliciousAddress
+    if (!show7702) return mainStatus
+    return (
+      <View>
+        {mainStatus}
+        <StatusRow iconSpace className='text-medium' text={I18n.t('v2.sendToken.recipientIs7702')} />
+      </View>
+    )
   }
 
   const renderButton = () => {

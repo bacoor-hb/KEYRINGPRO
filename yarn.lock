@@ -4094,41 +4094,37 @@
     p-queue "^6.6.2"
     zod "^3.25.76 || ^4"
 
-"@langchain/langgraph-checkpoint@^1.0.4":
-  version "1.0.4"
-  resolved "https://registry.yarnpkg.com/@langchain/langgraph-checkpoint/-/langgraph-checkpoint-1.0.4.tgz#893aa7255b2fe810fdeb50281f6750a3b0a6fef7"
-  integrity sha512-1y5MgZ0gXXrtmoy56e3kaBChI3GwFPIKl27xkrHwN+VE/3iUsyr9gO3Jtp7kdKAe6diZGbcas5bdC/r0yUwTZA==
-  dependencies:
-    uuid "^14.0.0"
+"@langchain/langgraph-checkpoint@^1.2.2":
+  version "1.2.2"
+  resolved "https://registry.yarnpkg.com/@langchain/langgraph-checkpoint/-/langgraph-checkpoint-1.2.2.tgz#cbfdf0d461385769665e26f70e41f1291ed1d37e"
+  integrity sha512-KL3nzi7I61ll5nANCQe5RoJ5SqTFrE+si9IK6k7IIj9OrPkIKT/Dz0w8CyJF+K7OEuJfA33HvPrZqfzzW1DXDA==
 
-"@langchain/langgraph-sdk@~1.9.12":
-  version "1.9.15"
-  resolved "https://registry.yarnpkg.com/@langchain/langgraph-sdk/-/langgraph-sdk-1.9.15.tgz#41b65c8714d1bc9e536694e4d5d553bb0a97151b"
-  integrity sha512-QUW9c7ikycmTkpr/eQYkKA4gpriqizG1OJ6H2YLbDOVkEYLSFnJeTO4MG6pBBO8EqHHa8m1zavKi5ug259VSQQ==
+"@langchain/langgraph-sdk@~1.12.9":
+  version "1.12.9"
+  resolved "https://registry.yarnpkg.com/@langchain/langgraph-sdk/-/langgraph-sdk-1.12.9.tgz#b8e66e00af207f18e56eb6cd916c1ee8e7608745"
+  integrity sha512-A1LkLPVu00dj+9aErXPBLhmFURHtnnRO9KRFST+xAwurqQTa+LxC9ixxF7p+ZMo5P70qMFoaP8Ud2wuZmYD4xw==
   dependencies:
-    "@langchain/protocol" "^0.0.16"
+    "@langchain/protocol" "^0.0.20"
     "@types/json-schema" "^7.0.15"
     p-queue "^9.0.1"
     p-retry "^7.1.1"
-    uuid "^14.0.0"
 
-"@langchain/langgraph@^1.3.2":
-  version "1.3.4"
-  resolved "https://registry.yarnpkg.com/@langchain/langgraph/-/langgraph-1.3.4.tgz#29f75e8259c9069cd47dd28a251bb40680d8b1af"
-  integrity sha512-i5nlhy2INcX326sTJ+dAkvSe+sYO8DoGHn4OwxcI7U6OSm/n8xek24yvL5ahX09M1PES9hfooKz1lYn+cyPULw==
+"@langchain/langgraph@^1.5.3":
+  version "1.6.0"
+  resolved "https://registry.yarnpkg.com/@langchain/langgraph/-/langgraph-1.6.0.tgz#404238beb4a133e6bc76dc5c26b120ed29c6e66b"
+  integrity sha512-7ka7uXNhi9Rxt8LcIJm63+lE3J/MD4tU5TzjiAOcwpLh/2CBe5JKuvFah0MSQnD7onwBcxcEkcaGj9Omfbkxkg==
   dependencies:
-    "@langchain/langgraph-checkpoint" "^1.0.4"
-    "@langchain/langgraph-sdk" "~1.9.12"
-    "@langchain/protocol" "^0.0.16"
+    "@langchain/langgraph-checkpoint" "^1.2.2"
+    "@langchain/langgraph-sdk" "~1.12.9"
+    "@langchain/protocol" "^0.0.20"
     "@standard-schema/spec" "1.1.0"
-    uuid "^14.0.0"
 
-"@langchain/protocol@^0.0.16":
-  version "0.0.16"
-  resolved "https://registry.yarnpkg.com/@langchain/protocol/-/protocol-0.0.16.tgz#68b63d58feaf4f0acf77405cb8fb16f9c3f09b60"
-  integrity sha512-ws+J7MaHyhO5dG7f0vdyHQiUn9hoCnki0f3crJPa4MCTGzcRC39jYSCghyrGtBPYQnZbUQiGyRVpW3z3M8IpJg==
+"@langchain/protocol@^0.0.20":
+  version "0.0.20"
+  resolved "https://registry.yarnpkg.com/@langchain/protocol/-/protocol-0.0.20.tgz#441a57a6176f634306d9214da65d35033355d5e9"
+  integrity sha512-sxlkDG2/HGyjDFLTJ8B/o3oglRjOv8iLCFgrV0550/Vym3V6RZ0SUjAQFe8jrLQw8ZXjERy3swJp5OODBSrUYA==
 
-"@lottiefiles/dotlottie-react-native@^0.11.0":
+"@lottiefiles/dotlottie-react-native@0.11.0":
   version "0.11.0"
   resolved "https://registry.yarnpkg.com/@lottiefiles/dotlottie-react-native/-/dotlottie-react-native-0.11.0.tgz#db539fce23800e4e966dd2470f8f29531108659d"
   integrity sha512-eM85wOBxBlmKcO5/rO0YV79Tok6BAUWbX7hxOizRXvDLP/RXVbAXOBvLGdQCBVX0uux/5Ugf4I1MZTgU9u1Wlw==
@@ -4873,10 +4869,10 @@
   resolved "https://registry.yarnpkg.com/@rtsao/scc/-/scc-1.1.0.tgz#927dd2fae9bc3361403ac2c7a00c32ddce9ad7e8"
   integrity sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==
 
-"@sbaiahmed1/react-native-blur@^4.6.4-beta.1":
-  version "4.6.4-beta.1"
-  resolved "https://registry.yarnpkg.com/@sbaiahmed1/react-native-blur/-/react-native-blur-4.6.4-beta.1.tgz#f653c748075fa5ab2b4627dac9d5529ef9a6bfd7"
-  integrity sha512-Gnj1zP5TGvD0O7dlTcHyrPFo/JUGaNQ2hbSprTCeb16SS+L+akWUC7Y8XEPJLxmIAqHru6pc+6rnRyiTolyD4A==
+"@sbaiahmed1/react-native-blur@6.0.3":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@sbaiahmed1/react-native-blur/-/react-native-blur-6.0.3.tgz#2656ebf89a595b1f535f7ef77e966b079fbd5d51"
+  integrity sha512-g+Zn7oP/rCU8gsJe4tCIgOAVEBIEgT2SN0haeYH9JG+E8wjIEqHY0XxkhQYCggkgMZIl730LeI3guiWDCLyHTA==
 
 "@scure/base@1.2.6", "@scure/base@~1.2.5":
   version "1.2.6"
@@ -5907,7 +5903,7 @@ available-typed-arrays@^1.0.7:
   dependencies:
     possible-typed-array-names "^1.0.0"
 
-axios@^1.16.1, axios@^1.18.1:
+axios@^1.18.1, axios@^1.21.0:
   version "1.18.1"
   resolved "https://registry.yarnpkg.com/axios/-/axios-1.18.1.tgz#d63f9863bcd8938815c86f9e2abd380189d96dfe"
   integrity sha512-3nTvFlvpn9Zu/RkHUqtc7/+al4UpRW5az71ap5zccp6e8RAYEzhMTecX8Dz1wWDYrPpUoB1HAQEGEAEvUr7S9g==
@@ -10437,15 +10433,16 @@ jsonify@^0.0.1:
     array-includes "^3.1.5"
     object.assign "^4.1.3"
 
-keyring-agent-core@^0.3.16:
-  version "0.3.16"
-  resolved "https://registry.yarnpkg.com/keyring-agent-core/-/keyring-agent-core-0.3.16.tgz#d60901d4596fbf3de864e1ab0774178244e86afa"
-  integrity sha512-Ob0U8tA2rG+X7kcB3UYy3aRaryOtQOjj3SIjzQrrpXqKHjyvDy7ORTdXzELFJi98WADGTruNq0+XBzZHpxDGsQ==
+keyring-agent-core@^0.4.15:
+  version "0.4.15"
+  resolved "https://registry.yarnpkg.com/keyring-agent-core/-/keyring-agent-core-0.4.15.tgz#4f9ba922b84da6074a0a63256c16bf2ac01e5b20"
+  integrity sha512-sKVBR/RIEOaKaaEAPkp4r0j+hbh7gwCvg0J6MG6JPKFWykRx31D4gyJ5Metzr/gRqSeCUVhE9E5+Ns+9H6IbHQ==
   dependencies:
     "@langchain/core" "^1.1.48"
-    "@langchain/langgraph" "^1.3.2"
+    "@langchain/langgraph" "^1.5.3"
+    "@noble/hashes" "^1.8.0"
     "@upstash/vector" "^1.2.3"
-    axios "^1.16.1"
+    axios "^1.21.0"
     js-sha3 "^0.9.3"
     web-streams-polyfill "^4.3.0"
     zod "^3.25.76 || ^4"
@@ -14687,11 +14684,6 @@ utils-merge@1.0.1:
   version "1.0.1"
   resolved "https://registry.yarnpkg.com/utils-merge/-/utils-merge-1.0.1.tgz#9f95710f50a267947b2ccc124741c1028427e713"
   integrity sha512-pMZTvIkT1d+TFGvDOqodOclx0QWkkgi6Tdoa8gC8ffGAAqz9pzPTZWAybbsHHoED/ztMtkv/VoYTYyShUn81hA==
-
-uuid@^14.0.0:
-  version "14.0.0"
-  resolved "https://registry.yarnpkg.com/uuid/-/uuid-14.0.0.tgz#0af883220163d264ffe0c084f6b8a89b9666966d"
-  integrity sha512-Qo+uWgilfSmAhXCMav1uYFynlQO7fMFiMVZsQqZRMIXp0O7rR7qjkj+cPvBHLgBqi960QCoo/PH2/6ZtVqKvrg==
 
 uuid@^7.0.3:
   version "7.0.3"

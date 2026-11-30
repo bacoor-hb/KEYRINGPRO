@@ -16,9 +16,16 @@ export const KEYSTORE = {
   AI_SEARCH_HISTORY: 'AI_SEARCH_HISTORY',
   SET_ADDRESS_REGISTERED_LIQUIDITY: 'SET_ADDRESS_REGISTERED_LIQUIDITY',
   SET_ADDRESS_DELETED_LIQUIDITY: 'SET_ADDRESS_DELETED_LIQUIDITY',
+  // EIP-7702 delegations the user confirmed via "I understood" (per address).
+  SET_ACCOUNT_7702_ACKNOWLEDGED: 'SET_ACCOUNT_7702_ACKNOWLEDGED',
+  // Last EIP-7702 check result per address (re-checked every 12h, see Account7702 service).
+  SET_ACCOUNT_7702: 'SET_ACCOUNT_7702',
   // Last known liquidity data, kept so the screen can paint on its first render after
   // a restart instead of loading from scratch. Keyed by registered address inside.
   SET_LIQUIDITY_DATA: 'SET_LIQUIDITY_DATA',
+  // Last known KEYRING ONE status + orders per environment and address, so the Home
+  // "Limit order" row and its count show at once after a restart (refreshed in the background).
+  SET_KEYRING_ONE_CACHE: 'SET_KEYRING_ONE_CACHE',
   ADDRESS_BOOK_HISTORY: 'ADDRESS_BOOK_HISTORY',
   ADDRESS_BOOK_INFO: 'ADDRESS_BOOK_INFO',
   SET_MIGRATION_FLAGS: 'SET_MIGRATION_FLAGS',

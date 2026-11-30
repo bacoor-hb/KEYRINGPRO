@@ -2,7 +2,7 @@ import React from 'react'
 import I18n from 'assets/Lang'
 import BaseContainer from 'frontend/Container/BaseContainer'
 import Page from './page'
-import { decryptBackupFileContent, decryptPrivateKeyFromKeyringHardwalletWeb } from 'common/function'
+import { decryptPrivateKeyFromKeyringHardwalletWeb } from 'common/function'
 import { connect } from 'react-redux'
 import ModalRestoreFinish from './components/ModalRestoreFinish'
 import ModalWrongPassword from './components/ModalWrongPassword'
@@ -55,7 +55,7 @@ class EnterPassNFCScreen extends BaseContainer {
     })
   }
 
-  checkPass = () => {
+  checkPass = async () => {
     const {
       isNfcFromKHW,
       privateKeyEncryptFromKHW,
@@ -74,8 +74,10 @@ class EnterPassNFCScreen extends BaseContainer {
       isCorrectPass = !!privateKeyDecryptFromKHW
       privateKeyForCallBack = privateKeyDecryptFromKHW
     } else {
-      const decodeHash = decryptBackupFileContent(passwordFileEncode, enterPin)
-      isCorrectPass = decodeHash === passwordFile
+      // The card password file is a v2 envelope (older files: the previous
+      // format); decryptDataNfc reads both.
+      const decodeHash = await this.nfcProxy.decryptDataNfc(passwordFileEncode, enterPin)
+      isCorrectPass = !!passwordFile && decodeHash === passwordFile
     }
 
     if (isCorrectPass) {

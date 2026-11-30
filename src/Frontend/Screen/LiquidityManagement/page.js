@@ -7,7 +7,11 @@ import useGetListPoolLiquidity from 'frontend/Hooks/useGetListPoolLiquidity'
 import useFetchMulticallDetailToken from 'frontend/Hooks/useFetchMulticallDetailToken'
 import useCheckAddressCoinPool from 'frontend/Hooks/useCheckAddressCoinPool'
 import IntroduceLiquidity from 'frontend/Screen/LiquidityManagement/Component/IntroduceLiquidity'
+import MultisigPoolList from './Component/MultisigPoolList'
+import { useIsMultisigLiquidity } from 'frontend/Hooks/useMultisigLiquidity'
 import I18n from 'assets/Lang'
+
+const EMPTY_ADDRESSES = []
 
 const LiquidityManagementPage = ({ func, state }) => {
   const { activeLiquidityAddress, isRegistered } = state
@@ -15,6 +19,11 @@ const LiquidityManagementPage = ({ func, state }) => {
   const listAddressRegisted = useMemo(() => {
     return activeLiquidityAddress ? [activeLiquidityAddress] : []
   }, [activeLiquidityAddress])
+
+  // Multisig addresses render MultisigPoolList (own data). The legacy hooks below get no
+  // address in that case, which keeps their queries idle — no legacy API calls for them.
+  const isMultisig = useIsMultisigLiquidity(listAddressRegisted)
+  const legacyAddresses = isMultisig ? EMPTY_ADDRESSES : listAddressRegisted
 
   // V2 manages a single EVM address at a time. Old app versions could persist
   // multiple registered addresses (incl. a Solana one); collapse to the first
@@ -29,16 +38,16 @@ const LiquidityManagementPage = ({ func, state }) => {
   )
 
   // Data handling identical to the legacy screen — only the VIP/donated branch is dropped.
-  const { data: dataCheckAddressCoinPool, isLoading: isLoadingCheckAddressCoinPool, refetch: refetchCheckAddressCoinPool } = useCheckAddressCoinPool(listAddressRegisted)
+  const { data: dataCheckAddressCoinPool, isLoading: isLoadingCheckAddressCoinPool, refetch: refetchCheckAddressCoinPool } = useCheckAddressCoinPool(legacyAddresses)
   // Pass [] for deleted ids: V2 keeps hidden pools in the list (dimmed, at the bottom)
   // and derives hidden state in PoolList, so the hook must not filter them out here.
-  const { data: listLiquidityPool = [], isLoading: isLoadingListLiquidity, refetch: refetchListLiquidity } = useGetListPoolLiquidity(listAddressRegisted, [], {
+  const { data: listLiquidityPool = [], isLoading: isLoadingListLiquidity, refetch: refetchListLiquidity } = useGetListPoolLiquidity(legacyAddresses, [], {
     enabled: isRegistered && !isLoadingCheckAddressCoinPool
   })
   // Same registered address as the pool list: the token details are keyed per address
   // too, so both snapshots hydrate together and a row never paints its pair label /
   // icons from the pool's own fallback fields before the details land.
-  const { data: listTokensDetail, isLoading: isLoadingListTokensDetail } = useFetchMulticallDetailToken(listLiquidityPool, listAddressRegisted)
+  const { data: listTokensDetail, isLoading: isLoadingListTokensDetail } = useFetchMulticallDetailToken(listLiquidityPool, legacyAddresses)
 
   const dataListAddressCoinPoolChecked = dataCheckAddressCoinPool?.dataListAddressChecked || []
   const isLoading = isLoadingListLiquidity || isLoadingListTokensDetail || isLoadingCheckAddressCoinPool
@@ -62,25 +71,33 @@ const LiquidityManagementPage = ({ func, state }) => {
           // register drawer opens just under it.
           <IntroduceLiquidity title={I18n.t('v2.liquidity.title')} />
         )
-        : (
-          <>
-            {/* PoolList owns the scroll (FlatList). The visible title + Overview ride
+        : isMultisig
+          ? (
+            <MultisigPoolList
+              _this={func}
+              listAddressRegisted={listAddressRegisted}
+              arrayAddressDeleted={arrayAddressDeleted}
+            />
+          )
+          : (
+            <>
+              {/* PoolList owns the scroll (FlatList). The visible title + Overview ride
                 as its ListHeaderComponent so they scroll UNDER the blur header (same
                 as the Send/Received history list). */}
-            <PoolList
-              _this={func}
-              isLoading={isLoading}
-              // Pull-to-refresh spinner: only for a background refetch, not the
-              // first load (that shows the Lottie loader inside the list instead).
-              // refreshing={isFetchingListLiquidity && !isLoading}
-              listLiquidityPool={listLiquidityPool}
-              listTokensDetail={listTokensDetail}
-              dataListAddressCoinPoolChecked={dataListAddressCoinPoolChecked}
-              arrayAddressDeleted={arrayAddressDeleted}
-              onRefresh={handleRefresh}
-            />
-          </>
-        )}
+              <PoolList
+                _this={func}
+                isLoading={isLoading}
+                // Pull-to-refresh spinner: only for a background refetch, not the
+                // first load (that shows the Lottie loader inside the list instead).
+                // refreshing={isFetchingListLiquidity && !isLoading}
+                listLiquidityPool={listLiquidityPool}
+                listTokensDetail={listTokensDetail}
+                dataListAddressCoinPoolChecked={dataListAddressCoinPoolChecked}
+                arrayAddressDeleted={arrayAddressDeleted}
+                onRefresh={handleRefresh}
+              />
+            </>
+          )}
     </MyViewPage>
   )
 }

@@ -15,7 +15,7 @@ const DEFAULT_DATA_API_SETTING = {
   affiliateRecipientDefault: AFFILIATE_FEE_RECIPIENT
 }
 
-const CHAIN_SUPPORT_CACHE_TTL_MS = 4 * 60 * 60 * 1000 // 4 hours
+const CHAIN_SUPPORT_CACHE_TTL_MS = 30 * 60 * 1000 // 30 minutes
 
 const getSettingAPI = async () => {
   try {
@@ -46,7 +46,8 @@ const getChainSupportedRelay = async () => {
     return chain?.vmType === 'evm'
   }).map(item => ({
     ...item,
-    chainId: item?.id
+    chainId: item?.id,
+    [`chainId_${PLATFORM_EXCHANGE.relay}`]: item?.id
   }))
 }
 
@@ -154,7 +155,37 @@ const fetchChainSupport = async (blockchainListRedux) => {
     }
   })
 
-  return chainSupportTemp
+  // Failed sources resolve to empty lists (e.g. postGateWay returns null), so check length too.
+  const isComplete = chainSupportTemp.length > 0 &&
+    Object.keys(CHAIN_SUPPORTED_SOURCES).every(provider => chainSupportByProvider[provider]?.length > 0)
+
+  return { chainSupport: chainSupportTemp, isComplete }
+}
+
+// Use the valid cache, else refetch. A partial fetch never replaces existing data and
+// never refreshes cachedAt, so the next query retries.
+export const resolveChainSupport = async (cached, blockchainListRedux) => {
+  if (isChainSupportCacheValid(cached)) {
+    return {
+      chainSupport: mergeChainIcons(cached.chainSupport, blockchainListRedux),
+      cachedAt: cached.cachedAt
+    }
+  }
+
+  const { chainSupport, isComplete } = await fetchChainSupport(blockchainListRedux)
+
+  if (isComplete) {
+    return { chainSupport, cachedAt: Date.now() }
+  }
+
+  if (cached?.chainSupport?.length > 0) {
+    return {
+      chainSupport: mergeChainIcons(cached.chainSupport, blockchainListRedux),
+      cachedAt: cached.cachedAt
+    }
+  }
+
+  return { chainSupport, cachedAt: null }
 }
 
 const getData = async () => {
@@ -167,19 +198,12 @@ const getData = async () => {
     // Read cached chainSupport from Redux
     const cached = ReduxService.getReduxDataByKey(REDUX_KEY.settingExchangeRedux)
 
-    let chainSupport = cached?.chainSupport || []
-
-    // Only fetch CHAIN_SUPPORTED_SOURCES if cache expired (>4h)
-    if (!isChainSupportCacheValid(cached)) {
-      chainSupport = await fetchChainSupport(blockchainListRedux)
-    } else {
-      chainSupport = mergeChainIcons(chainSupport, blockchainListRedux)
-    }
+    const { chainSupport, cachedAt } = await resolveChainSupport(cached, blockchainListRedux)
 
     const result = {
       chainSupport,
       ...settingAPI,
-      cachedAt: isChainSupportCacheValid(cached) ? cached.cachedAt : Date.now()
+      cachedAt
     }
 
     // Persist to Redux for next cold start

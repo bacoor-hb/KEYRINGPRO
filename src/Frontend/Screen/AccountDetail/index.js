@@ -14,6 +14,7 @@ import { getPrivateKeyByAddress, isAccountFromKeyCard, removePrivateKeyByAddress
 import { toLegacyChainPrivateKey } from 'common/legacyChainKey'
 import { requestReauth } from 'common/secureVault'
 import DeleteAccount from './Component/DeleteAccount'
+import RevertToEOA from './Component/RevertToEOA'
 import I18n from 'assets/Lang'
 import { NavigationActions } from 'src/navigation/NavigationService'
 import { NAME_SCREEN } from 'common/constants/navigation'
@@ -21,9 +22,12 @@ import { REDUX_KEY } from 'common/constants/redux'
 import { removeAiMessages, resetSuggestions } from 'common/aiSearchHistory'
 import { ACCOUNT_TYPE } from 'common/constants/account'
 import { Share } from 'react-native'
-import { LOCALE } from 'common/constants/app'
+import { LOCALE, STANDARD_CHAIN } from 'common/constants/app'
 import Config from 'react-native-config'
-import { sanitizeUrl } from 'common/function'
+import { lowerCase, sanitizeUrl } from 'common/function'
+import { revertToEOAWithAuth } from 'frontend/Components/Account7702Caution/revertToEOA'
+import { removeAccount7702 } from 'src/Services/Account7702'
+import { unsubscribeKeyringOneAccount } from 'common/keyringOneDevice'
 
 let deleteSuccess = false
 class AccountDetailScreen extends BaseContainer {
@@ -42,6 +46,9 @@ class AccountDetailScreen extends BaseContainer {
     switch (type) {
       case 'delete':
         component = <DeleteAccount _this={this} />
+        break
+      case 'revert_to_eoa':
+        component = <RevertToEOA _this={this} />
         break
       case 'edit_label':
         component = <EditLabel _this={this} />
@@ -172,9 +179,24 @@ class AccountDetailScreen extends BaseContainer {
     // ever having been written to the map (pills tapped, no message sent), so
     // "no history to remove" does not mean "nothing hidden" for this address.
     resetSuggestions(account.address)
+    // Drop its EIP-7702 data (check result + "I understood" snapshot), unless
+    // another remaining entry shares the address (both maps are keyed by address).
+    if (!accountListReduxNew.some(item => lowerCase(item?.address || '') === lowerCase(account.address || ''))) {
+      removeAccount7702(account.address)
+      // Stop its KEYRING ONE trade notifications on this device. Not awaited: it waits
+      // for the push token and the API, the deletion does not depend on it.
+      if (account?.chain === STANDARD_CHAIN.Evm) unsubscribeKeyringOneAccount(account.address)
+    }
     deleteSuccess = true
     onDone?.(true)
   }
+
+  // "Execute" in the Revert to EOA drawer. `chainIds` = chains where the active
+  // account is currently 7702-delegated. Sends one revoke tx per chain, all in
+  // parallel (revertAccount7702 updates account7702Redux per chain), then shows
+  // the result: all reverted / all failed / partial "Success (x/y)".
+  // Resolves true when every chain was reverted (the drawer then closes).
+  handleRevertToEOA = (chainIds = []) => revertToEOAWithAuth(this, this.props.activeAccount?.account, chainIds)
 
   handleViewPrivateKey = async () => {
     let privateKey = ''

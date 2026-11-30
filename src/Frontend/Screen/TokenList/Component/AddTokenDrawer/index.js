@@ -93,6 +93,7 @@ const buildMetaKey = (chainId, contractAddress) => `${chainId}:${contractAddress
 
 const AddTokenDrawer = ({ _this }) => {
   const { activeEvmChainIdsRedux, blockchainListRedux } = useSelector((s) => s)
+  const activeAccountAddress = useSelector((s) => lowerCase(s.activeAccount?.account?.address || ''))
 
   // All active EVM chains — defaults first, then custom.
   const chainList = useMemo(() => {
@@ -153,7 +154,7 @@ const AddTokenDrawer = ({ _this }) => {
   // account's list — used to show the "already exists" error on search instead
   // of letting the user add a duplicate.
   const isTokenAlreadyAdded = (chainId, contractAddr) => {
-    const address = lowerCase(_this?.props?.route?.params?.address || '')
+    const address = activeAccountAddress
     if (!address) return false
     const metaKey = buildMetaKey(chainId, lowerCase(contractAddr))
     const entry = ReduxService.getAccountTokenList()?.[address]
@@ -275,7 +276,7 @@ const AddTokenDrawer = ({ _this }) => {
 
   const handleAdd = async (tokenData) => {
     if (!tokenData || !selectedChain || addingKey) return
-    const address = lowerCase(_this?.props?.route?.params?.address || '')
+    const address = activeAccountAddress
     if (!address) return
 
     const contractAddr = lowerCase(tokenData.contractAddress)

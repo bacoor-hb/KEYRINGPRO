@@ -1,11 +1,10 @@
 import React from 'react'
-import { Platform, Vibration } from 'react-native'
+import { Vibration } from 'react-native'
 import NfcManager, {
   NfcTech,
   NfcError
 } from 'react-native-nfc-manager'
 import I18n from 'assets/Lang'
-import { DEFAULT_PASSWORD_NFC } from './constants/app'
 import NFCSettingPopup from 'frontend/Components/NFCSettingPopup'
 import { convertNFCPayloadTextToReadableText, isArrayWithData } from './function'
 import { ethers } from 'ethers'
@@ -86,53 +85,6 @@ class NfcProxy {
       keyringHardWalletEncryptData = await convertNFCPayloadTextToReadableText(ndefPayload.ndefMessage[2])
     }
     return keyringHardWalletEncryptData
-  }
-
-  disableProtection = async (callbackDoneAndroid, callbackErrorAndroid) => {
-    const result = false
-
-    try {
-      await NfcManager.requestTechnology([NfcTech.NfcA, NfcTech.Ndef], {
-        alertMessage: I18n.t('NFC.keepCardStill')
-      })
-
-      try {
-        const AUTH_TAG = [0x1b, ...DEFAULT_PASSWORD_NFC]
-        await NfcManager.nfcAHandler.transceive(AUTH_TAG)
-
-        const CHANGE_DEFAULT_PASSWORD = [0xa2, 0x85, 0x00, 0x00, 0x00, 0x00]
-        await NfcManager.nfcAHandler.transceive(CHANGE_DEFAULT_PASSWORD)
-
-        const SET_PACK = [0xa2, 0x86, 0x00, 0x00, 0x00, 0x00]
-        await NfcManager.nfcAHandler.transceive(SET_PACK)
-
-        const PROTECT_ADDRESS = [0xa2, 0x83, 0x04, 0x00, 0x00, 0xff]
-        await NfcManager.nfcAHandler.transceive(PROTECT_ADDRESS)
-
-        const ENABLE_PASSWORD = [0xa2, 0x84, 0x00, 0x05, 0x00, 0x00]
-        await NfcManager.nfcAHandler.transceive(ENABLE_PASSWORD)
-
-        if (Platform.OS === 'ios') {
-          await NfcManager.setAlertMessageIOS(I18n.t('NFC.processedSuccessfully'))
-        }
-
-        !ISIOS && callbackDoneAndroid && callbackDoneAndroid()
-      } catch (e) {
-        if (ISIOS) {
-          NfcManager.invalidateSessionWithErrorIOS(I18n.t('GlobalError.somethingWrongErr'))
-        } else {
-          callbackErrorAndroid && callbackErrorAndroid()
-        }
-      }
-      NfcManager.cancelTechnologyRequest()
-    } catch (ex) {
-      // handleException(ex)
-      !ISIOS && callbackErrorAndroid && callbackErrorAndroid()
-    } finally {
-      NfcManager.cancelTechnologyRequest()
-    }
-
-    return result
   }
 
   eraseNfcA = async ({ isEraseNfcA = false, format = true, callbackError, callbackDone }) => {

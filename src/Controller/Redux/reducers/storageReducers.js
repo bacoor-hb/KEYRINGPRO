@@ -103,6 +103,18 @@ export const addressRegisteredLiquidity = createReducer(init.addressRegisteredLi
     return action.payload
   }
 })
+// Persisted (debounced). See initState.account7702.
+export const account7702Redux = createReducer(init.account7702, {
+  [KEYSTORE.SET_ACCOUNT_7702] (state, action) {
+    return action.payload
+  }
+})
+// Persisted. See initState.account7702Acknowledged.
+export const account7702AcknowledgedRedux = createReducer(init.account7702Acknowledged, {
+  [KEYSTORE.SET_ACCOUNT_7702_ACKNOWLEDGED] (state, action) {
+    return action.payload
+  }
+})
 export const addressDeletedLiquidity = createReducer(init.addressDeletedLiquidity, {
   [KEYSTORE.SET_ADDRESS_DELETED_LIQUIDITY] (state, action) {
     return action.payload
@@ -111,6 +123,12 @@ export const addressDeletedLiquidity = createReducer(init.addressDeletedLiquidit
 
 export const liquidityDataRedux = createReducer(init.liquidityData, {
   [KEYSTORE.SET_LIQUIDITY_DATA] (state, action) {
+    return action.payload
+  }
+})
+
+export const keyringOneCacheRedux = createReducer(init.keyringOneCache, {
+  [KEYSTORE.SET_KEYRING_ONE_CACHE] (state, action) {
     return action.payload
   }
 })

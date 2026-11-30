@@ -5,6 +5,7 @@ import AllChainServices from 'controller/AllChainServices'
 import { resolvePrivateKey } from 'frontend/Hooks/useSendTx'
 import { refreshAccountTokens } from 'src/Services/TokenListV2'
 import { isNativeToken } from 'common/tokens'
+import { formatWeb3Error } from 'common/sanitizeError'
 import { zeroAddress } from 'viem'
 import ViemWeb3, { TX_TRACK_CANCELLED, TX_TRACK_REVERTED } from 'src/Web3/ViemWeb3'
 import { psm3For } from 'keyring-agent-core'
@@ -63,9 +64,6 @@ const toChainId = (chainId) => {
   const n = Number(chainId)
   return Number.isFinite(n) ? n : chainId
 }
-
-const errText = (err, fallback) =>
-  err?.shortMessage || err?.details || err?.message || (typeof err === 'string' ? err : '') || fallback
 
 const isEvmAddress = (value) => /^0x[0-9a-fA-F]{40}$/.test(String(value || '').trim())
 
@@ -519,7 +517,7 @@ export default function useWithdrawFlow ({
       if (err?.message === TX_TRACK_REVERTED || err?.message === TX_SEND_FAILED) {
         return fail(I18n.t('v2.sendToken.txFailed'))
       }
-      fail(errText(err, I18n.t('GlobalError.somethingWrongErr')))
+      fail(formatWeb3Error(err, I18n.t('GlobalError.somethingWrongErr')))
     }
   }, [market, asset, walletAddress, chainId, onResult, nfcProxy, isCancelled, executePsmExit])
 

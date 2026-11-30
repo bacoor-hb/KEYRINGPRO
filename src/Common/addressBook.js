@@ -3,7 +3,6 @@ import settings from 'controller/settings'
 import ReduxService from './redux'
 import { isAddress } from 'ethers/lib/utils'
 import { array2Object, lowerCase } from './function'
-import { ACCOUNT_TYPE } from './constants/account'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
 
 class AddressBookService {
@@ -45,11 +44,6 @@ class AddressBookService {
     const listAddressNeedResolve = []
     // Find which address need to resolve
     accountList.forEach((account) => {
-      // View-only accounts must never be resolved by address book — they keep
-      // their user-set name and a plain blockie avatar (no registered alias/avatar).
-      if (account?.accountType === ACCOUNT_TYPE.VIEW_ONLY) {
-        return
-      }
       if (isAddress(account?.address)) {
         listAddressNeedResolve.push(account.address)
       }
@@ -69,10 +63,6 @@ class AddressBookService {
 
     let isNeedUpdateNewAccountListInfo = false
     const accountListResolved = accountList.map((account) => {
-      // View-only accounts are excluded from address-book resolution — leave untouched.
-      if (account?.accountType === ACCOUNT_TYPE.VIEW_ONLY) {
-        return account
-      }
       // Case already resolved before, need to keep current account name
       if (account?.isResolvedByAddressBook && account?.addressBookAlias) {
         return account

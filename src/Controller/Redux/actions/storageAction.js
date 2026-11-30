@@ -149,6 +149,31 @@ export default class StorageReduxAction {
     }
   }
 
+  // Per-address EIP-7702 check result (see initState.account7702). Written on
+  // every per-chain commit, so the disk copy is debounced; `isLoading` is never
+  // persisted (an app killed mid-check must not come back stuck "loading").
+  static setAccount7702 (payload) {
+    const persisted = Object.keys(payload || {}).reduce((acc, address) => {
+      const { isLoading, ...entry } = payload[address] || {}
+      acc[address] = entry
+      return acc
+    }, {})
+    saveDataToAsyncStorageDebounced(persisted, KEYSTORE.SET_ACCOUNT_7702)
+    return {
+      type: KEYSTORE.SET_ACCOUNT_7702,
+      payload
+    }
+  }
+
+  // EIP-7702 delegations acknowledged by the user (see initState.account7702Acknowledged).
+  static setAccount7702Acknowledged (payload) {
+    saveDataToAsyncStorage(payload, KEYSTORE.SET_ACCOUNT_7702_ACKNOWLEDGED)
+    return {
+      type: KEYSTORE.SET_ACCOUNT_7702_ACKNOWLEDGED,
+      payload
+    }
+  }
+
   static setAddressDeletedLiquidity (payload) {
     saveDataToAsyncStorage(payload, KEYSTORE.SET_ADDRESS_DELETED_LIQUIDITY)
     return {
@@ -161,6 +186,14 @@ export default class StorageReduxAction {
     saveDataToAsyncStorage(payload, KEYSTORE.SET_LIQUIDITY_DATA)
     return {
       type: KEYSTORE.SET_LIQUIDITY_DATA,
+      payload
+    }
+  }
+
+  static setKeyringOneCache (payload) {
+    saveDataToAsyncStorage(payload, KEYSTORE.SET_KEYRING_ONE_CACHE)
+    return {
+      type: KEYSTORE.SET_KEYRING_ONE_CACHE,
       payload
     }
   }

@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useSelector } from 'react-redux'
 import { getActiveLiquidityAddress } from 'common/function'
 import useGetListPoolLiquidity from 'frontend/Hooks/useGetListPoolLiquidity'
+import useGetMultisigPositions, { useIsMultisigLiquidity } from 'frontend/Hooks/useMultisigLiquidity'
 
 // Total raw-USD liquidity for the registered address, computed on demand (e.g. when
 // the Home screen mounts) instead of being persisted in Redux. Mirrors the Liquidity
@@ -24,11 +25,18 @@ const useLiquidityTotalUSD = (options = {}) => {
     [addressDeletedLiquidity]
   )
 
-  const { data: listLiquidityPool = [], isLoading, isFetching, refetch } = useGetListPoolLiquidity(
+  // A multisig address reads the multisig backend; only one of the two queries runs.
+  const isMultisig = useIsMultisigLiquidity(listAddressRegisted)
+  const legacyResult = useGetListPoolLiquidity(
     listAddressRegisted,
     [],
-    { enabled: enabled && !!activeLiquidityAddress }
+    { enabled: enabled && !!activeLiquidityAddress && !isMultisig }
   )
+  const multisigResult = useGetMultisigPositions(
+    listAddressRegisted,
+    { enabled: enabled && !!activeLiquidityAddress && isMultisig }
+  )
+  const { data: listLiquidityPool = [], isLoading, isFetching, refetch } = isMultisig ? multisigResult : legacyResult
 
   // Totals exclude hidden pools — matches PoolList's overview total.
   const totalLiquidityUSD = useMemo(() => {

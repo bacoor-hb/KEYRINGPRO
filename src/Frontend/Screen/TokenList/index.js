@@ -59,7 +59,7 @@ class TokenListScreen extends BaseContainer {
   }
 
   handleOpenHiddenTokens = () => {
-    const address = lowerCase(this.props?.route?.params?.address || '')
+    const address = lowerCase(this.props?.activeAccount?.account?.address || '')
     this.openDrawer({
       children: (
         <HiddenTokenList
@@ -73,12 +73,6 @@ class TokenListScreen extends BaseContainer {
 
   render () {
     const Template = this.view
-    const { accountListRedux = [], route } = this.props
-    const paramAddress = lowerCase(route?.params?.address || '')
-    const paramIndex = route?.params?.indexAccount
-    const infoAccount = (typeof paramIndex === 'number' && accountListRedux[paramIndex]) ||
-      accountListRedux.find((a) => lowerCase(a?.address) === paramAddress) ||
-      {}
 
     return (
       <Template
@@ -88,7 +82,7 @@ class TokenListScreen extends BaseContainer {
         props={this.props}
         state={this.state}
         leftAction={this.onCancel}
-        middleView={<InfoAccountHeader infoAccount={infoAccount} showAlert={this.showAlert} />}
+        middleView={<InfoAccountHeader showAlert={this.showAlert} />}
         rightView={(
           <RightHeaderChainSelector
             selectedChainId={this.state.selectedChainId}
@@ -101,7 +95,7 @@ class TokenListScreen extends BaseContainer {
 }
 
 const mapStateToProps = (state) => ({
-  accountListRedux: state.accountListRedux,
+  activeAccount: state.activeAccount,
   activeEvmChainIdsRedux: state.activeEvmChainIdsRedux
 })
 

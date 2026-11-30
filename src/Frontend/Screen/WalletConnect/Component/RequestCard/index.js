@@ -9,9 +9,10 @@ import {
   debugInfo,
   formatDate,
   formatJsonRpcErrorForWalletConnectV2,
+  isEip7702DelegationTx,
   isObject,
-  lowerCase,
-  removeSensitiveKeysFromString
+  formatWeb3Error,
+  lowerCase
 } from 'common/function'
 import ReduxService from 'common/redux'
 import { ImageRender } from 'frontend/Components/Common/ImageRender'
@@ -33,6 +34,8 @@ import MyIcon from 'frontend/Components/UI/MyIcon'
 import MyButton from 'frontend/Components/UI/MyButton'
 import MyTextTicker from 'frontend/Components/UI/MyTextTicker'
 import ChainIcon from 'frontend/Components/UI/ChainIcon'
+import { check7702AfterTx } from 'src/Services/Account7702'
+import { isKeyringOneOrderTx, reloadKeyringOneOrdersAfterTx } from 'frontend/Hooks/useKeyringOneTrading'
 import EditSpendingCapDrawer from '../EditSpendingCapDrawer'
 import createStyles from './styles'
 import { getHeightHeader, getHeightScreen } from 'common/styles'
@@ -67,6 +70,8 @@ const RequestCard = (props) => {
   const isConfirmApprove = item?.params?.[0]?.information?.type === 'CONFIRM_APPROVE' || requestMethodName === 'APPROVE'
 
   const isDisableConfirmButton = isPressingConfirm || isPressingReject || currentCallRequestRedux
+
+  const isDelegationRequest = isEip7702DelegationTx(item?.params?.[0])
 
   const onHandleShowInfoReqest = () => {
     _this.onHandleShowInfoReqest({ ...item, ...(decodedTxData ?? {}), contractMethodName: decodedTxData?.method })
@@ -146,6 +151,10 @@ const RequestCard = (props) => {
       payloadFinal.value = txParams.value
     }
 
+    if (txParams?.authorizationList) {
+      payloadFinal.authorizationList = txParams.authorizationList
+    }
+
     const nameSpaceNetworkWithAddress = `eip155:${payload.chainId}:${txParams.from}`
 
     let accountInfo
@@ -199,6 +208,18 @@ const RequestCard = (props) => {
             ...(walletConnectReduxTemp[accountIndex]?.historyCallRequest || [])
           ].slice(0, 5)
           ReduxService.callDispatchAction(StorageReduxAction.setWalletConnect(walletConnectReduxTemp))
+
+          // Sent (not sign-only) -> once the tx succeeds, check 7702 on this chain
+          // for this account. Fire-and-forget: the user never waits on it.
+          if (!isNeedSignTxOnly && isDelegationRequest) {
+            check7702AfterTx(address, chainIdFromChain, result)
+          }
+          // KEYRING ONE order placed / cancelled / withdrawn: no push comes for it, so Home's
+          // order count and filled badge follow here.
+          const dappUrl = walletConnectRedux?.[accountIndex]?.session?.peer?.metadata?.url
+          if (isKeyringOneOrderTx(dappUrl, txParams.data)) {
+            reloadKeyringOneOrdersAfterTx(address, chainIdFromChain, txParams.data)
+          }
         }
 
         callRequestReduxTemp[accountIndex] = callRequestRedux[accountIndex].filter(item => { return item.id !== payload.id })
@@ -210,15 +231,18 @@ const RequestCard = (props) => {
       debugInfo('approveRequestWalletConnectV2 - error', _error?.message)
 
       setIsPressingConfirm(false)
-      if ((_error?.message || '').includes('insufficient funds')) {
+      // Short reason (not the raw library message) for both the toast and the
+      // error returned to the dApp.
+      const reason = formatWeb3Error(_error)
+      if (/insufficient funds/i.test(`${_error?.details || ''} ${_error?.message || ''}`)) {
         showAlert(I18n.t('Content.notEnoughBalance'), '', { type: 'toast', callback: handleRedirectBackToDapp, timeout: 4000 })
       } else {
-        showAlert(_error?.message ? removeSensitiveKeysFromString(_error?.message) : I18n.t('v2.walletConnect.failedOrRejected'), '', { type: 'toast', callback: handleRedirectBackToDapp, timeout: 4000 })
+        showAlert(reason || I18n.t('v2.walletConnect.failedOrRejected'), '', { type: 'toast', callback: handleRedirectBackToDapp, timeout: 4000 })
       }
 
       try {
         if (walletConnectRedux?.[accountIndex]?.connector) {
-          const response = formatJsonRpcErrorForWalletConnectV2(payload, _error?.message)
+          const response = formatJsonRpcErrorForWalletConnectV2(payload, reason)
           const connectorV2 = await getConnectorV2()
           await connectorV2.respondSessionRequest({ topic: payload.topic, response })
           callRequestReduxTemp[accountIndex] = callRequestRedux[accountIndex].filter(item => { return item.id !== payload.id })
@@ -389,6 +413,29 @@ const RequestCard = (props) => {
             </View>
           ) : null}
         </View>
+
+        {/* EIP-7702 delegation warning: yellow "!" badge + 2-paragraph message */}
+        {isDelegationRequest ? (
+          <View style={styles.delegationWarning}>
+            <View style={styles.delegationWarningContent}>
+              <MyIcon uri={images.UIV2.icons.warning} />
+              <MyText style={styles.delegationWarningText} className='text-yellow'>
+                {I18n.t('WalletConnect.eip7702DelegationWarning')}
+              </MyText>
+
+            </View>
+
+            <View style={styles.delegationWarningContent}>
+              <MyIcon uri={images.UIV2.icons.warning} style={{ opacity: 0 }} />
+
+              <MyText style={styles.delegationWarningText} className='text-yellow'>
+                {I18n.t('WalletConnect.eip7702DelegationConfirm')}
+              </MyText>
+
+            </View>
+
+          </View>
+        ) : null}
 
         {/* Reject / Confirm */}
         <View style={styles.buttons}>

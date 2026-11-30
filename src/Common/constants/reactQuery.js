@@ -1,6 +1,7 @@
 export const REACT_QUERY_KEY = {
   getSendReceivedHistory: 'getSendReceivedHistory',
   getRecipientSentHistory: 'getRecipientSentHistory',
+  getRecipientCode: 'getRecipientCode',
   getTokenListHasPrice: 'getTokenListHasPrice',
   getWCPayHistory: 'getWCPayHistory',
   getRawTxExchange: 'getRawTxExchange',
@@ -22,5 +23,12 @@ export const REACT_QUERY_KEY = {
   getWithdrawState: 'getWithdrawState',
   getWithdrawPreviewShares: 'getWithdrawPreviewShares',
   getWithdrawFeeCheck: 'getWithdrawFeeCheck',
-  getProtocolFee: 'getProtocolFee'
+  getProtocolFee: 'getProtocolFee',
+  getKeyringOneOrder: 'getKeyringOneOrder',
+  getKeyringOneOrders: 'getKeyringOneOrders',
+  getKeyringOneNotificationStatus: 'getKeyringOneNotificationStatus',
+  getKeyringOneChainIds: 'getKeyringOneChainIds',
+  getKeyringOneChainInfo: 'getKeyringOneChainInfo',
+  getKeyringOneTokenPrice: 'getKeyringOneTokenPrice',
+  getKeyringChains: 'getKeyringChains'
 }

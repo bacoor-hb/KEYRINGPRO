@@ -23,7 +23,7 @@ export const chainType = {
 }
 
 // List chain ids default
-export const LIST_DEFAULT_CHAIN_ID = [1, 10, 56, 8453, 42161, 43114, 137, 130, 9745, 999, 988, 5000, 42220, 4326, 100, 747474, 143, 57073, 4217, 4663, 1329, 81457, 5042]
+export const LIST_DEFAULT_CHAIN_ID = [1, 10, 56, 8453, 42161, 43114, 137, 130, 9745, 999, 988, 5000, 42220, 4326, 100, 747474, 143, 57073, 4217, 4663, 1329, 5042]
 
 export const SUPPORTED_BLOCKCHAIN_DATA = {
   1: {
@@ -284,17 +284,6 @@ export const SUPPORTED_BLOCKCHAIN_DATA = {
     chain: 'sei',
     chainCoingecko: 'sei-v2'
   },
-  81457: {
-    nativeCurrency: { symbol: 'ETH' },
-    linkScanHash: 'https://blastscan.io/tx/',
-    linkScan: 'https://blastscan.io/address/',
-    linkProvider: 'https://rpc.blast.io',
-    chainId: 81457,
-    icon: images.UIV2.defaultChains[81457],
-    name: 'Blast',
-    chain: 'blast',
-    chainCoingecko: 'blast'
-  },
   5042: {
     nativeCurrency: { symbol: 'USDC' },
     linkScanHash: 'https://explorer.arc.io/tx/',
@@ -308,6 +297,8 @@ export const SUPPORTED_BLOCKCHAIN_DATA = {
   }
 }
 
+// Built-in map (primary) — read the live map via getMoralisChains (common/balanceServiceChains),
+// which adds the extra chains of the admin setting keyring_SUPPORTED_CHAINS_BY_SERVICE_MORALIS.
 export const SUPPORTED_CHAINS_BY_SERVICE_MORALIS = {
   1: 'eth', // Ethereum Mainnet Mainnet |
   137: 'polygon', // Polygon Mainnet Mainnet |
@@ -331,7 +322,9 @@ export const SUPPORTED_CHAINS_BY_SERVICE_MORALIS = {
 }
 
 // Networks the Alchemy PORTFOLIO API (assets/tokens/by-address) accepts, keyed by
-// chainId.
+// chainId. Built-in map (primary) — read the live map via getAlchemyChains
+// (common/balanceServiceChains), which adds the extra chains of the admin setting
+// keyring_SUPPORTED_CHAINS_BY_SERVICE_ALCHEMY. The checks below apply to that setting too.
 //
 // Position in the routing (see balanceSourcesFor in Services/TokenListV2):
 //   - chain ALSO in SUPPORTED_CHAINS_BY_SERVICE_MORALIS → Alchemy is the FALLBACK
@@ -393,7 +386,6 @@ export const SUPPORTED_CHAINS_BY_SERVICE_ALCHEMY = {
   42220: 'celo-mainnet',
   57073: 'ink-mainnet',
   80094: 'berachain-mainnet',
-  81457: 'blast-mainnet',
   534352: 'scroll-mainnet',
   7777777: 'zora-mainnet'
 }
@@ -470,6 +462,20 @@ export const LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_UNISWAP = {
   8453: '0x03a520b32C04BF3bEEf7BEb72E919cf822Ed34f1', // base
   130: '0x943e6e07a7e8e791dafc44083e54041d743c46e9', // unichain
   4663: '0x73991a25c818bf1f1128deaab1492d45638de0d3' // robinhood
+}
+// Uniswap V4 PositionManager (position NFTs). A separate contract from the V3 manager
+// above, with its own tokenId sequence — a V4 tokenId must never be read from the V3 one.
+// Addresses from developers.uniswap.org/docs/protocols/v4/deployments.
+export const LIST_ADDRESS_CONTRACT_POSITION_MANAGER_UNISWAP_V4 = {
+  1: '0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e', // ether
+  10: '0x3c3ea4b57a46241e54610e5f022e5c45859a1017', // optimism
+  56: '0x7a4a5c919ae2541aed11041a1aeee68f1287f95b', // bsc
+  137: '0x1ec2ebf4f37e7363fdfe3551602425af0b3ceef9', // matic
+  43114: '0xb74b1f14d2754acfcbbe1a221023a5cf50ab8acd', // avax
+  42161: '0xd88f38f930b7952f2db2432cb002e7abbf3dd869', // arbitrum
+  8453: '0x7c5f5a4bbd8fd63184577525326123b519429bdc', // base
+  130: '0x4529a01c7a0410167c5740c487a8de60232617bf', // unichain
+  4663: '0x58daec3116aae6d93017baaea7749052e8a04fa7' // robinhood
 }
 export const LIST_ADDRESS_CONTRACT_POSITION_LIQUIDITY_POOL_PANCAKESWAP = {
   1: '0x46A15B0b27311cedF172AB29E4f4766fbE7F4364', // ether

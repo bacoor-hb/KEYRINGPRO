@@ -5,7 +5,7 @@ import numeral from 'numbro'
 import I18n from 'assets/Lang'
 import crypto from 'crypto-js'
 import ReduxService from 'common/redux'
-import { APP_VERSION, MODE_THEME, AFFILIATE_FEE_RECIPIENT, LOCALE, STANDARD_CHAIN, CURRENCY_DATA } from 'common/constants/app'
+import { APP_VERSION, MODE_THEME, AFFILIATE_FEE_RECIPIENT, STANDARD_CHAIN, CURRENCY_DATA } from 'common/constants/app'
 import { ACCOUNT_TYPE } from 'common/constants/account'
 import { Colors, DarkColors } from './styles'
 import { Ndef } from 'react-native-nfc-manager'
@@ -21,10 +21,13 @@ import Keys from 'react-native-keys'
 import BigNumber from 'bignumber.js'
 import { erc20Abi, erc721Abi, numberToHex, createPublicClient, http, hexToString as viemHexToString, isAddress as viemIsAddress } from 'viem'
 import { NavigationActions } from 'src/navigation/NavigationService'
-import { add0xToPrivateKey, remove0xFromPrivateKey, storePrivateKeyByAddress } from './wallet'
+import { add0xToPrivateKey, createKeyNotSavedError, isKeyNotSavedError, remove0xFromPrivateKey, storePrivateKeyByAddress } from './wallet'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { randomBytes } from './cryptoVault'
+import { removeSensitiveKeysFromString, formatWeb3Error } from './sanitizeError'
 const InputDataDecoder = require('ethereum-input-data-decoder')
+
+export { removeSensitiveKeysFromString, formatWeb3Error }
 
 export const logDebug = (message) => {
   // eslint-disable-next-line no-undef
@@ -55,8 +58,9 @@ export const getColorIconByTheme = (themeProps) => {
 
 async function fetchAllABIs (address, chainId, visited = new Set()) {
   const infoScanToken = ReduxService.getSettingOther('tokenScanApiWithChain_v3')
-  const chainInfoWithToken = JSON.parse(infoScanToken)[1]
+  const chainInfoWithToken = jsonStr2Obj(infoScanToken, {})?.[1]
   const arrListKeyLength = chainInfoWithToken?.tokenArr?.length
+  if (!arrListKeyLength) return []
   const minKeyIndex = 0
   const maxKeyIndex = arrListKeyLength - 1
   const randomKeyIndex = Math.floor(Math.random() * (maxKeyIndex - minKeyIndex + 1)) + minKeyIndex
@@ -101,6 +105,26 @@ async function fetchAllABIs (address, chainId, visited = new Set()) {
   }
 }
 
+// Fallback when settings others has no `keyring_ETHERSCAN_V2_SUPPORTED_CHAINS`.
+// Supported Chains: https://docs.etherscan.io/supported-chains
+const DEFAULT_ETHERSCAN_V2_SUPPORTED_CHAINS = ['1', '11155111', '17000', '560048', '2741', '11124', '33111', '33139', '42170', '42161', '421614', '43114', '43113', '8453', '84532', '80094', '80069', '199', '1028', '81457', '168587773', '56', '97', '44787', '42220', '25', '252', '2522', '100', '999', '59144', '59141', '5000', '5003', '4352', '43521', '1287', '10143', '1284', '1285', '10', '11155420', '80002', '137', '747474', '1329', '1328', '534352', '534351', '57054', '146', '50104', '531050104', '1923', '1924', '167009', '167000', '130', '1301', '480', '4801', '660279', '37714555429', '51', '50', '324', '300', '204', '5611']
+
+/**
+ * Chain IDs supported by Etherscan V2 API, from settings others `keyring_ETHERSCAN_V2_SUPPORTED_CHAINS`.
+ * Accepts a JSON array (numbers or strings) or a comma-separated string.
+ * Falls back to DEFAULT_ETHERSCAN_V2_SUPPORTED_CHAINS when missing or empty.
+ * @returns {string[]} chain IDs as strings
+ */
+const getEtherscanV2SupportedChains = () => {
+  const raw = ReduxService.getSettingOther('keyring_ETHERSCAN_V2_SUPPORTED_CHAINS')
+  let list = jsonStr2Obj(raw, null)
+  if (!Array.isArray(list)) {
+    list = typeof raw === 'string' ? raw.split(',') : []
+  }
+  const chainIds = list.map((id) => String(id).trim()).filter(Boolean)
+  return chainIds.length ? chainIds : DEFAULT_ETHERSCAN_V2_SUPPORTED_CHAINS
+}
+
 export const decodeDataTxAndGetMethodName = async (dataTxRaw, chainId, contractAddress) => {
   const splitData = dataTxRaw.split('--')
   // const informationData = jsonStr2Obj(splitData[1]) || {}
@@ -108,15 +132,15 @@ export const decodeDataTxAndGetMethodName = async (dataTxRaw, chainId, contractA
 
   try {
     if (chainId) {
-      // Supported Chains:  https://docs.etherscan.io/etherscan-v2/supported-chains
-      const listChainSupported = ['1', '11155111', '17000', '560048', '2741', '11124', '33111', '33139', '42170', '42161', '421614', '43114', '43113', '8453', '84532', '80094', '80069', '199', '1028', '81457', '168587773', '56', '97', '44787', '42220', '25', '252', '2522', '100', '999', '59144', '59141', '5000', '5003', '4352', '43521', '1287', '10143', '1284', '1285', '10', '11155420', '80002', '137', '747474', '1329', '1328', '534352', '534351', '57054', '146', '50104', '531050104', '1923', '1924', '167009', '167000', '130', '1301', '480', '4801', '660279', '37714555429', '51', '50', '324', '300', '204', '5611']
+      const listChainSupported = getEtherscanV2SupportedChains()
       const infoScanToken = ReduxService.getSettingOther('tokenScanApiWithChain_v3')
-      const chainInfoWithToken = JSON.parse(infoScanToken)[1]
-      if (!listChainSupported?.includes(chainId?.toString()) || !chainInfoWithToken || !chainInfoWithToken.tokenArr || !chainInfoWithToken.scanApi || !chainInfoWithToken.scanApi.link) {
-        return null
-      }
+      const chainInfoWithToken = jsonStr2Obj(infoScanToken, {})?.[1]
 
-      let contractABI = await fetchAllABIs(contractAddress, chainId)
+      let contractABI = []
+
+      if (listChainSupported.includes(chainId.toString()) && chainInfoWithToken?.tokenArr && chainInfoWithToken?.scanApi?.link) {
+        contractABI = await fetchAllABIs(contractAddress, chainId)
+      }
 
       if (isEmpty(contractABI)) {
         contractABI = [...erc20Abi, ...erc721Abi]
@@ -349,11 +373,14 @@ export const keyExtractor = (itm, idx) => {
   }
 }
 
-export const formatDate = (date = new Date(), format, isUnixTime) => {
-  if (!format) {
-    const localeRedux = ReduxService.getReduxDataByKey('localeRedux')
-    format = localeRedux === LOCALE.JP ? 'YYYY/MM/DD HH:mm' : 'DD/MM/YYYY HH:mm'
-  }
+/**
+ * Date (local time) as text; the app shows MM/DD/YYYY HH:mm in every language.
+ * @param {Date|string|number} [date] - date, or unix seconds when `isUnixTime`
+ * @param {string} [format] - moment format, default `MM/DD/YYYY HH:mm`
+ * @param {boolean} [isUnixTime]
+ * @returns {string}
+ */
+export const formatDate = (date = new Date(), format = 'MM/DD/YYYY HH:mm', isUnixTime) => {
   const strTime = (isUnixTime ? moment.unix(date) : moment(date)).format(format)
   return strTime
 }
@@ -533,8 +560,11 @@ export const importPrivateKey = async (
       return null
     }
 
-    // store private key to secure storage
-    storePrivateKeyByAddress(evmAccount.address, evmAccount.privateKey)
+    // A hot account is added only once its key is saved and reads back. A
+    // keycard (cold) account has no key on the device.
+    if (!isFromKeyCard && !storePrivateKeyByAddress(evmAccount.address, evmAccount.privateKey)) {
+      throw createKeyNotSavedError()
+    }
     // remove private key from object
     delete evmAccount.privateKey
 
@@ -558,7 +588,9 @@ export const importPrivateKey = async (
 
     return accountData
   } catch (e) {
-    // error
+    if (isKeyNotSavedError(e)) {
+      throw e
+    }
   }
 }
 
@@ -623,6 +655,14 @@ export const isEip7702DelegatedCode = (code) => {
   if (!code) return false
   const normalized = String(code).toLowerCase()
   return normalized.length === EIP7702_DELEGATION_CODE_LENGTH && normalized.startsWith(EIP7702_DELEGATION_PREFIX)
+}
+
+// A tx that sets (or revokes) an EIP-7702 delegate: a type-4 tx, defined by its
+// authorizationList. The spec rejects an empty list, so type 0x4 alone also counts.
+export const isEip7702DelegationTx = (tx) => {
+  if (!tx) return false
+  if (Array.isArray(tx.authorizationList) && tx.authorizationList.length > 0) return true
+  return tx.type === '0x4' || tx.type === 4
 }
 
 export const isValidContract = async (chainTypeOrChainId, address) => {
@@ -740,7 +780,9 @@ export const convertNFCPayloadTextToReadableText = (ndef) => {
 
 export const formatJsonRpcErrorForWalletConnectV2 = (payload, errorMessage) => {
   const { id } = payload
-  return formatJsonRpcError(id, errorMessage || getSdkError('USER_REJECTED_METHODS').message)
+  // Same scrubbing as UI error text. Callers pass formatWeb3Error(err).
+  const safeMessage = removeSensitiveKeysFromString(typeof errorMessage === 'string' ? errorMessage : '')
+  return formatJsonRpcError(id, safeMessage || getSdkError('USER_REJECTED_METHODS').message)
 }
 
 export const checkNFCDataFormat = (nfcDataPayload, privateKeyHash) => {
@@ -772,8 +814,11 @@ export const createNewWalletDataV2 = async (accountName) => {
   const evmAccount = generateNewEvmAccount()
   const privateKeyEvm = evmAccount.privateKey
 
-  // store private key to secure storage
-  storePrivateKeyByAddress(evmAccount.address, privateKeyEvm)
+  // The account is added only once its key is saved and reads back: until then
+  // the new key exists nowhere else.
+  if (!storePrivateKeyByAddress(evmAccount.address, privateKeyEvm)) {
+    throw createKeyNotSavedError()
+  }
   // delete private key from evmAccount
   delete evmAccount.privateKey
 
@@ -938,59 +983,6 @@ export const deepRemoveFields = (data, fieldsToRemove) => {
   } catch (error) {
     return data
   }
-}
-
-export const removeSensitiveKeysFromString = (text) => {
-  return (text || '')
-    // EVM private key: 0x + 64 hex chars OR standalone 64 hex chars
-    .replace(/(?:0x)?[A-Fa-f0-9]{64,}/g, '[REDACTED]')
-    // Solana secret key: base58, 87-88 chars
-    .replace(/[1-9A-HJ-NP-Za-km-z]{87,}/g, '[REDACTED]')
-    // Bitcoin WIF key: starts with L, K, or 5, 51-52 base58 chars
-    .replace(/[LK5][1-9A-HJ-NP-Za-km-z]{50,}/g, '[REDACTED]')
-}
-
-/**
- * User-facing text for an error coming out of the web3 stack.
- *
- * NEVER surface viem's `error.message`: it splices in `metaMessages`, which is
- * the full RPC URL — including the API key in the path of a paid endpoint — plus
- * the entire signed request body, none of which belongs on screen (screenshots
- * and support tickets would carry it).
- *
- * `details` (the node's own reason, e.g. "intrinsic gas too low") and
- * `shortMessage` (viem's one-liner) carry the part worth showing and neither
- * contains the URL. A plain non-viem Error has neither, and its `message` is
- * usually our own copy — worth keeping, hence the fallback.
- *
- * Everything still goes through removeSensitiveKeysFromString: that only strips
- * long key-shaped blobs (>= 64 hex), so it is a backstop, NOT the defence here —
- * an RPC API key is far shorter than that and would sail straight through it.
- *
- * @param {any} error     a viem error, a plain Error, or a string
- * @param {string} fallback shown when nothing usable could be extracted
- * @returns {string}
- */
-export const formatWeb3Error = (error, fallback = '') => {
-  // String-only picks. removeSensitiveKeysFromString does `(text || '').replace(...)`,
-  // which THROWS on a truthy non-string — and this runs inside catch blocks, where
-  // an exception would escape as an unhandled rejection and strand the UI mid-send.
-  // A thrown object with a non-string `message`/`details` is unlikely but cheap to
-  // rule out entirely.
-  const pick = (value) => (typeof value === 'string' ? value : '')
-
-  if (typeof error === 'string') return removeSensitiveKeysFromString(error) || fallback
-
-  // `message` stays ahead of `error.error`, matching BOTH call sites this replaced,
-  // so nothing but the viem case changes shape. A viem error never reaches it:
-  // `details`/`shortMessage` are always set on BaseError and short-circuit first,
-  // which is what keeps the RPC URL out.
-  const text = pick(error?.details) ||
-    pick(error?.shortMessage) ||
-    pick(error?.message) ||
-    pick(error?.error)
-
-  return removeSensitiveKeysFromString(text) || fallback
 }
 
 export const cloneData = (data) => {

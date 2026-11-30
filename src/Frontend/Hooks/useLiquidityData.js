@@ -17,8 +17,10 @@ import StorageReduxAction from 'controller/Redux/actions/storageAction'
 //   {
 //     [address]: {
 //       pools, tokensDetail, coinPool,        // the list screen
+//       multisig, multisigPools,              // multisig flow (see useMultisigLiquidity)
 //       positions: {
 //         [positionKey]: { history, positionInfo, nftName }   // the detail screen
+//         [positionKey]: { lpChart, lpInfo }                  // multisig detail
 //       }
 //     }
 //   }
@@ -50,6 +52,12 @@ const getRoot = () => storeRedux.getState()?.liquidityDataRedux || {}
 export const useLiquidityData = (addresses, slice) => {
   const addressKey = buildAddressKey(addresses)
   return useSelector((state) => (addressKey ? state.liquidityDataRedux?.[addressKey]?.[slice] : undefined))
+}
+
+// Non-hook read of one account-level slice, for event handlers outside render.
+export const readLiquidityData = (addresses, slice) => {
+  const addressKey = buildAddressKey(addresses)
+  return addressKey ? getRoot()[addressKey]?.[slice] : undefined
 }
 
 // Write one account-level slice. Merges so the slices don't overwrite each other, and

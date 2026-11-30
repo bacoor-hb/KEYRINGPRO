@@ -172,7 +172,7 @@ const SelectChainOut = ({ isExchange, handleChangeChain, handleBack, _this }) =>
           </View>
 
         </ContainerAnchor>
-        <View style={{ height: PADDING_TOP_CONTAINER_DRAWER }} />
+        {ISIOS && <View style={{ height: PADDING_TOP_CONTAINER_DRAWER }} />}
         {
           isShowListChain && (
 

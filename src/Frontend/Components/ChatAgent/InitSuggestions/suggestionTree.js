@@ -1,6 +1,6 @@
 import I18n, { resolveLocale } from 'assets/Lang'
 import { formatFeeLabel } from '../x402FeeLabel'
-import { LENDING_ENABLED } from 'frontend/Services/keyringAgent'
+import { isLendingEnabled, isPredictionEnabled } from 'frontend/Services/keyringAgent'
 
 // The init-suggestion decision TREE.
 //
@@ -27,6 +27,10 @@ import { LENDING_ENABLED } from 'frontend/Services/keyringAgent'
 //   children  array?   sub-options attached to this node's reply. Local nodes only.
 //   prompt    fn?      () => the text sent to the agent. Used when there is no
 //                      `reply` ⇒ the node is a LEAF (an AI turn).
+//   subagent  string?  config key of the subagent this branch belongs to (see
+//                      getAgentSubagents). Inherited by every node below it.
+//                      The pill is dropped while that subagent is off, and the
+//                      local turns it produced are hidden (subagentVisibility).
 //
 // Titles carry their own leading emoji, so no icon asset is involved.
 
@@ -96,8 +100,52 @@ const withFee = (key, operationId) => (locale) => {
 }
 const LENDING_SUGGESTION = {
   key: 'lending',
+  subagent: 'lending',
   title: (locale) => tt('AISearch.suggestions.callAgent_lending', locale),
   prompt: (locale) => tt('AISearch.suggestions.callAgent_lendingPrompt', locale)
+}
+// One pill per prediction tool the core exposes (browse feeds, portfolio,
+// activity, deposit, withdraw). Trading has no pill of its own: the trade tool
+// needs a named market, so it is reached from a market card's "Details" or a
+// position's Buy / Sell instead. There is no open-orders pill — the core places
+// market orders only, so nothing ever rests on the book.
+const PREDICTION_SUGGESTION = {
+  key: 'prediction',
+  subagent: 'prediction',
+  title: (locale) => tt('AISearch.suggestions.callAgent_prediction', locale),
+  reply: (locale) => tt('AISearch.suggestions.pickOption', locale),
+  children: [
+    {
+      key: 'trending',
+      title: (locale) => tt('AISearch.suggestions.prediction_trending', locale),
+      prompt: (locale) => tt('AISearch.suggestions.callAgent_predictionPrompt', locale)
+    },
+    {
+      key: 'endingSoon',
+      title: (locale) => tt('AISearch.suggestions.prediction_endingSoon', locale),
+      prompt: (locale) => tt('AISearch.suggestions.prediction_endingSoonPrompt', locale)
+    },
+    {
+      key: 'portfolio',
+      title: (locale) => tt('AISearch.suggestions.prediction_portfolio', locale),
+      prompt: (locale) => tt('AISearch.suggestions.prediction_portfolioPrompt', locale)
+    },
+    {
+      key: 'history',
+      title: (locale) => tt('AISearch.suggestions.prediction_history', locale),
+      prompt: (locale) => tt('AISearch.suggestions.prediction_historyPrompt', locale)
+    },
+    {
+      key: 'deposit',
+      title: (locale) => tt('AISearch.suggestions.prediction_deposit', locale),
+      prompt: (locale) => tt('AISearch.suggestions.prediction_depositPrompt', locale)
+    },
+    {
+      key: 'withdraw',
+      title: (locale) => tt('AISearch.suggestions.prediction_withdraw', locale),
+      prompt: (locale) => tt('AISearch.suggestions.prediction_withdrawPrompt', locale)
+    }
+  ]
 }
 
 export const AI_SUGGESTIONS = [
@@ -117,57 +165,64 @@ export const AI_SUGGESTIONS = [
     // is meant to read as something the user said.
     userText: (locale) => tt('AISearch.suggestions.callAgentUser', locale),
     reply: (locale) => tt('AISearch.suggestions.callAgentReply', locale),
-    children: [
-      {
-        key: 'nft',
-        title: (locale) => tt('AISearch.suggestions.callAgent_nft', locale),
-        reply: (locale) => tt('AISearch.suggestions.pickOption', locale),
-        children: [
-          {
-            key: 'list',
-            title: (locale) => tt('AISearch.suggestions.nft_list', locale),
-            prompt: (locale) => tt('AISearch.suggestions.nft_listPrompt', locale)
-          },
-          {
-            key: 'send',
-            // Priced by the spec's `sendNft` operation (/api/send-nft).
-            title: withFee('AISearch.suggestions.nft_send', 'sendNft'),
-            prompt: (locale) => tt('AISearch.suggestions.nft_sendPrompt', locale)
-          }
-        ]
-      },
-      {
-        key: 'balance',
-        title: (locale) => tt('AISearch.suggestions.callAgent_balance', locale),
-        reply: (locale) => tt('AISearch.suggestions.pickOption', locale),
-        children: [
-          {
-            key: 'show',
-            title: (locale) => tt('AISearch.suggestions.balance_show', locale),
-            prompt: (locale) => tt('AISearch.suggestions.balance_showPrompt', locale)
-          },
-          {
-            key: 'send',
-            // Priced by the spec's `sendToken` operation (/api/send-token). The
-            // native-coin variant (`sendNative`) is the same price today, and the
-            // pill covers both kinds of send — token is the representative one.
-            title: withFee('AISearch.suggestions.balance_send', 'sendToken'),
-            prompt: (locale) => tt('AISearch.suggestions.balance_sendPrompt', locale)
-          }
-        ]
-      },
-      {
-        key: 'pools',
-        // The ranking itself is free — the `addPool` fee is only charged if the
-        // user goes on to add liquidity from it, so no price is shown here.
-        title: (locale) => tt('AISearch.suggestions.callAgent_pools', locale),
-        prompt: (locale) => tt('AISearch.suggestions.callAgent_poolsPrompt', locale)
-      },
-      // Only when the lending subagent is routable: with it off the core has
-      // nothing to answer a supply/earn question with, so the pill would promise
-      // a turn that cannot happen.
-      ...(LENDING_ENABLED ? [LENDING_SUGGESTION] : [])
-    ]
+    // A getter, so the flag-gated pills below follow the remote config
+    // (settings others `keyring_AI_AGENT_CONFIG`, see getAgentSubagents) at the
+    // moment the tree is read, not the value it had when this module loaded.
+    get children () {
+      return [
+        {
+          key: 'nft',
+          title: (locale) => tt('AISearch.suggestions.callAgent_nft', locale),
+          reply: (locale) => tt('AISearch.suggestions.pickOption', locale),
+          children: [
+            {
+              key: 'list',
+              title: (locale) => tt('AISearch.suggestions.nft_list', locale),
+              prompt: (locale) => tt('AISearch.suggestions.nft_listPrompt', locale)
+            },
+            {
+              key: 'send',
+              // Priced by the spec's `sendNft` operation (/api/send-nft).
+              title: withFee('AISearch.suggestions.nft_send', 'sendNft'),
+              prompt: (locale) => tt('AISearch.suggestions.nft_sendPrompt', locale)
+            }
+          ]
+        },
+        {
+          key: 'balance',
+          title: (locale) => tt('AISearch.suggestions.callAgent_balance', locale),
+          reply: (locale) => tt('AISearch.suggestions.pickOption', locale),
+          children: [
+            {
+              key: 'show',
+              title: (locale) => tt('AISearch.suggestions.balance_show', locale),
+              prompt: (locale) => tt('AISearch.suggestions.balance_showPrompt', locale)
+            },
+            {
+              key: 'send',
+              // Priced by the spec's `sendToken` operation (/api/send-token). The
+              // native-coin variant (`sendNative`) is the same price today, and the
+              // pill covers both kinds of send — token is the representative one.
+              title: withFee('AISearch.suggestions.balance_send', 'sendToken'),
+              prompt: (locale) => tt('AISearch.suggestions.balance_sendPrompt', locale)
+            }
+          ]
+        },
+        {
+          key: 'pools',
+          // The ranking itself is free — the `addPool` fee is only charged if the
+          // user goes on to add liquidity from it, so no price is shown here.
+          title: (locale) => tt('AISearch.suggestions.callAgent_pools', locale),
+          prompt: (locale) => tt('AISearch.suggestions.callAgent_poolsPrompt', locale)
+        },
+        // Only when the lending subagent is routable: with it off the core has
+        // nothing to answer a supply/earn question with, so the pill would promise
+        // a turn that cannot happen.
+        ...(isLendingEnabled() ? [LENDING_SUGGESTION] : []),
+        // Same rule for the prediction-markets subagent.
+        ...(isPredictionEnabled() ? [PREDICTION_SUGGESTION] : [])
+      ]
+    }
   }
 ]
 
@@ -260,3 +315,20 @@ export const getBranchReply = (node, locale) =>
 // than a button override it with `userText`.
 export const getUserText = (node, locale) =>
   (node?.userText ? node.userText(locale) : node?.title?.(locale))
+
+// The subagent a tapped node belongs to: its own `subagent`, else the deepest
+// ancestor's along `path` (the level it was tapped on). Undefined for nodes that
+// belong to no single subagent. Used to tag the local turn a tap produces, so the
+// turn is hidden while that subagent is switched off.
+export const getNodeSubagent = (node, path) => {
+  if (node?.subagent) return node.subagent
+  let level = AI_SUGGESTIONS
+  let found
+  for (const key of path || []) {
+    const parent = (level || []).find((n) => n.key === key)
+    if (!parent) break
+    if (parent.subagent) found = parent.subagent
+    level = parent.children
+  }
+  return found
+}

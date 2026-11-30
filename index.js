@@ -8,7 +8,10 @@ import App from './src/App'
 import { name as appName } from './app.json'
 import messaging from '@react-native-firebase/messaging'
 import notifee, { EventType } from '@notifee/react-native'
-import { handleWCv2PushNotifications } from 'common/walletconnect.js'
+import { handleWCv2PushNotifications, isWalletKitRelayConnected } from 'common/walletconnect.js'
+import { listenKeyringOneForegroundPush, listenKeyringOneNotificationTap } from 'common/keyringOneNotification'
+import { loadDevMode } from 'common/devMode'
+import { listenKeyringOneEnvSwitch } from 'common/keyringOneDevice'
 import { useOnAppStateChange } from 'frontend/Hooks/useOnAppStateChange.js'
 
 if (__DEV__) {
@@ -37,9 +40,28 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
 })
 
 messaging().setBackgroundMessageHandler(async remoteMessage => {
-  notifee.incrementBadgeCount()
+  // Only WalletConnect pushes carry a session topic
+  if (!remoteMessage?.data?.topic) return
+
+  // With a live relay socket the same request also arrives via session_request,
+  // which sets the badge to the pending count — incrementing here would count it twice.
+  // Without a socket (app killed / suspended) the push is the only signal.
+  if (!isWalletKitRelayConnected()) {
+    notifee.incrementBadgeCount()
+  }
   handleWCv2PushNotifications(remoteMessage)
 })
+
+// Registered at start-up (not in App) so the tap that cold-launched the app is not
+// missed — see listenKeyringOneNotificationTap.
+listenKeyringOneNotificationTap()
+
+// Hidden developer mode (Settings → "Version" × 10) — read once at start-up. Each later
+// switch moves KEYRING ONE trade notifications to the backend of the new environment.
+loadDevMode().then(listenKeyringOneEnvSwitch)
+
+// KEYRING ONE trade pushes that arrive while the app is open: the order drawer opens at once.
+listenKeyringOneForegroundPush()
 
 // Why? need to check isHeadless here
 // read bug => https://github.com/invertase/react-native-firebase/issues/5388

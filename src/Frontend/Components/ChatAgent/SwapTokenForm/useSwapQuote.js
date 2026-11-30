@@ -10,6 +10,8 @@ import {
   DEFAULT_PROVIDER
 } from 'keyring-agent-core'
 import { zeroAddress } from 'viem'
+import I18n from 'assets/Lang'
+import { formatWeb3Error } from 'common/sanitizeError'
 import { toChainId } from '../SwapShared/swapChecks'
 
 // How long the amount sits still before it is quoted.
@@ -374,7 +376,8 @@ export default function useSwapQuote ({
       } catch (e) {
         if (!isCurrent()) return
         clearQuote(amount)
-        setError(e instanceof Error ? e.message : String(e))
+        // Short reason only; the raw library message carries request metadata.
+        setError(formatWeb3Error(e, I18n.t('GlobalError.somethingWrongErr')))
         setLoading(false)
       }
     }, DEBOUNCE_MS)

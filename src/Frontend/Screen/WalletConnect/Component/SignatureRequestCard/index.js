@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { connect } from 'react-redux'
 import { hexToString, isHex } from 'viem'
-import { formatJsonRpcErrorForWalletConnectV2, lowerCase } from 'common/function'
+import { formatJsonRpcErrorForWalletConnectV2, formatWeb3Error, lowerCase } from 'common/function'
 import { getSizeImgSquare, pixelByHeight } from 'common/styles'
 import ReduxService from 'common/redux'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
@@ -25,6 +25,11 @@ import createStyles from './styles'
 import TitleDrawer from 'frontend/Components/UI/TitleDrawer'
 import MyViewPage from 'frontend/Components/UI/MyViewPage'
 import { ScrollView } from 'react-native-gesture-handler'
+import { getKeyringOneConnectRequest } from 'common/keyringOneConnect'
+import { subscribeKeyringOneNotifications } from 'common/keyringOneDevice'
+import { askNotificationPermission } from 'common/notificationPermission'
+import { KEYRING_ONE_ENV, getKeyringOneConnectHosts, getKeyringOneEnv, getKeyringOneEnvOfDomain } from 'common/keyringOneEnv'
+import { KEYRING_ONE_REGISTER_FAILED_MESSAGE, KEYRING_ONE_WRONG_ENV_MESSAGE } from 'common/constants/keyringOne'
 
 // Sign-request UI (personal_sign / eth_signTypedData*). The approve/reject LOGIC
 // is copied verbatim from manageRequestScreenV2 (approveSignPersionalMessageEVM /
@@ -69,6 +74,24 @@ const SignatureRequestCard = (props) => {
   const meta = walletConnectInfo?.session?.peer?.metadata || {}
 
   const isTypedData = ['eth_signTypedData', 'eth_signTypedData_v3', 'eth_signTypedData_v4'].includes(item?.method)
+
+  // "Connect KEYRING ONE trading" request → dedicated connect sheet (the message
+  // itself is not shown, so it must pass every check in getKeyringOneConnectRequest).
+  // The web of either KEYRING ONE environment gets the sheet; Connect checks the
+  // environment (developer mode) before signing.
+  const keyringOneConnect = useMemo(() => getKeyringOneConnectRequest(item, {
+    peerUrl: meta.url,
+    ...getKeyringOneConnectHosts()
+  }), [item, meta.url])
+
+  // Trade notifications only show with the notification permission: ask as soon as the
+  // connect request arrives (not for the other environment's web — Connect fails there).
+  // The answer never blocks Connect: a refusal still registers.
+  const keyringOneDomain = keyringOneConnect?.domain
+  useEffect(() => {
+    if (!keyringOneDomain || getKeyringOneEnvOfDomain(keyringOneDomain) !== getKeyringOneEnv().name) return
+    askNotificationPermission(I18n.t('KeyringOne.notificationsOff'))
+  }, [keyringOneDomain])
 
   const getMessageContent = () => {
     try {
@@ -138,7 +161,7 @@ const SignatureRequestCard = (props) => {
       showAlert(I18n.t('NFC.userCancel'), '', { type: true, callback: handleRedirectBackToDapp, timeout: 4000 })
 
       if (walletConnectRedux?.[accountIndex]) {
-        const response = formatJsonRpcErrorForWalletConnectV2(payload, error?.message)
+        const response = formatJsonRpcErrorForWalletConnectV2(payload, formatWeb3Error(error))
         const connectorV2 = await getConnectorV2()
 
         await connectorV2.respondSessionRequest({ topic: payload.topic, response })
@@ -147,7 +170,15 @@ const SignatureRequestCard = (props) => {
     }
   }
 
-  const approveSignPersionalMessageEVM = async (payload) => {
+  /**
+   * @param {object} payload - WalletConnect session_request
+   * @param {object} [options]
+   * @param {Function} [options.onSigned] - async (signature) => errorMessage|null. Runs after
+   *   signing and before answering the dApp; an error message answers with that error
+   *   instead of the signature.
+   * @returns {Promise<boolean>} signed
+   */
+  const approveSignPersionalMessageEVM = async (payload, { onSigned } = {}) => {
     const dataToSign = payload.params.request.params[0]
 
     const addressRequested = payload.params.request.params[1].toLowerCase()
@@ -174,7 +205,10 @@ const SignatureRequestCard = (props) => {
         const result = await AllChainServices.signPersionalMessage(remove0xFromPrivateKey(privateKey), dataToSign)
 
         if (result) {
-          const response = formatJsonRpcResult(payload.id, result)
+          const errorMessage = onSigned ? await onSigned(result) : null
+          const response = errorMessage
+            ? formatJsonRpcErrorForWalletConnectV2(payload, errorMessage)
+            : formatJsonRpcResult(payload.id, result)
           const connectorV2 = await getConnectorV2()
 
           await connectorV2.respondSessionRequest({ topic: payload.topic, response })
@@ -188,6 +222,7 @@ const SignatureRequestCard = (props) => {
         setTimeout(() => {
           ReduxService.callDispatchAction(StorageReduxAction.setCurrentCallRequest(false))
         }, 2000)
+        return !!result
       } else {
         const response = formatJsonRpcErrorForWalletConnectV2(payload)
         const connectorV2 = await getConnectorV2()
@@ -202,7 +237,7 @@ const SignatureRequestCard = (props) => {
       showAlert(I18n.t('NFC.userCancel'), '', { type: true, timeout: 4000 })
 
       if (walletConnectRedux?.[accountIndex]) {
-        const response = formatJsonRpcErrorForWalletConnectV2(payload, error?.message)
+        const response = formatJsonRpcErrorForWalletConnectV2(payload, formatWeb3Error(error))
         const connectorV2 = await getConnectorV2()
         await connectorV2.respondSessionRequest({ topic: payload.topic, response })
       }
@@ -218,9 +253,36 @@ const SignatureRequestCard = (props) => {
     // if (!ok) return
     setIsPressingSign(true)
     switch (item.method) {
-      case 'personal_sign':
-        approveSignPersionalMessageEVM(item)
+      case 'personal_sign': {
+        if (!keyringOneConnect) {
+          approveSignPersionalMessageEVM(item)
+          break
+        }
+        // The web's nonce belongs to its own backend: Connect from the other
+        // environment's web cannot register → nothing is signed, explain the mode.
+        const requestEnv = getKeyringOneEnvOfDomain(keyringOneConnect.domain)
+        if (requestEnv !== getKeyringOneEnv().name) {
+          await ReduxService.rejectRequestWalletConnect(item, accountIndex, KEYRING_ONE_WRONG_ENV_MESSAGE, showAlert)
+          showAlert(I18n.t(requestEnv === KEYRING_ONE_ENV.DEVELOPMENT ? 'KeyringOne.wrongEnvTurnOnDevMode' : 'KeyringOne.wrongEnvTurnOffDevMode'), '', { type: true })
+          break
+        }
+
+        // KEYRING ONE connect: register the push token with the signed message before
+        // the web gets the signature (it checks the registration right after).
+        let registered = false
+        const signed = await approveSignPersionalMessageEVM(item, {
+          onSigned: async (signature) => {
+            registered = await subscribeKeyringOneNotifications({ message: keyringOneConnect.message, signature })
+            return registered ? null : KEYRING_ONE_REGISTER_FAILED_MESSAGE
+          }
+        })
+        if (signed && registered) {
+          showAlert(I18n.t('KeyringOne.connectedMessage'), I18n.t('KeyringOne.success'))
+        } else if (signed) {
+          showAlert(I18n.t('KeyringOne.connectFailed'), '', { type: true })
+        }
         break
+      }
       case 'eth_signTypedData':
       case 'eth_signTypedData_v3':
       case 'eth_signTypedData_v4':
@@ -250,8 +312,8 @@ const SignatureRequestCard = (props) => {
         <MyText variant='subTitle' fontWeight={700}>{I18n.t('WalletConnect.signatureRequestTitle')}</MyText>
       </View> */}
       <TitleDrawer
-        title={I18n.t('WalletConnect.signatureRequestTitle')}
-        leftIcon={meta.icons?.[0] || images.walletConnectIcon}
+        title={keyringOneConnect ? I18n.t('KeyringOne.connectTitle') : I18n.t('WalletConnect.signatureRequestTitle')}
+        leftIcon={keyringOneConnect ? images.UIV2.icons.keyringOneLogo : (meta.icons?.[0] || images.walletConnectIcon)}
       />
 
       <View style={styles.body}>
@@ -278,21 +340,27 @@ const SignatureRequestCard = (props) => {
           </View>
         )}
 
-        {/* Safety note — no transaction is executed */}
-        <MyText className='text-medium'>{I18n.t('WalletConnect.signatureRequestDesc')}</MyText>
+        {keyringOneConnect ? (
+          <MyText className='text-medium'>{I18n.t('KeyringOne.connectDesc')}</MyText>
+        ) : (
+          <>
+            {/* Safety note — no transaction is executed */}
+            <MyText className='text-medium'>{I18n.t('WalletConnect.signatureRequestDesc')}</MyText>
 
-        {/* Message preview */}
-        <View style={styles.messageSection}>
-          <MyText>{`${I18n.t('WalletConnect.requestMessageFrom')} ${meta.name || ''}`}</MyText>
-          <ScrollView
-            contentContainerStyle={{ paddingBottom: pixelByHeight(8) }}
-            style={styles.messageBox}
-            className='bg-input-field'
-            showsVerticalScrollIndicator={false}
-          >
-            <MyText variant='small' className='text-medium'>{getMessageContent()}</MyText>
-          </ScrollView>
-        </View>
+            {/* Message preview */}
+            <View style={styles.messageSection}>
+              <MyText>{`${I18n.t('WalletConnect.requestMessageFrom')} ${meta.name || ''}`}</MyText>
+              <ScrollView
+                contentContainerStyle={{ paddingBottom: pixelByHeight(8) }}
+                style={styles.messageBox}
+                className='bg-input-field'
+                showsVerticalScrollIndicator={false}
+              >
+                <MyText variant='small' className='text-medium'>{getMessageContent()}</MyText>
+              </ScrollView>
+            </View>
+          </>
+        )}
 
         {/* Reject / Sign */}
         <View style={styles.buttons}>
@@ -309,7 +377,7 @@ const SignatureRequestCard = (props) => {
             size='small'
             variant='primary'
             className='flex-1'
-            label={I18n.t('WalletConnect.sign')}
+            label={keyringOneConnect ? I18n.t('KeyringOne.connect') : I18n.t('WalletConnect.sign')}
             onPress={onHandleApproveRequest}
             isLoading={isPressingSign}
             isDisable={isPressingSign || isPressingReject}

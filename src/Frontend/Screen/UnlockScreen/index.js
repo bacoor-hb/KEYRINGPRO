@@ -1,5 +1,5 @@
 import React from 'react'
-import { InteractionManager, Keyboard } from 'react-native'
+import { AppState, InteractionManager, Keyboard } from 'react-native'
 import BaseContainer from 'frontend/Container/BaseContainer'
 import { NavigationActions } from 'src/navigation/NavigationService'
 import { NAME_SCREEN } from 'common/constants/navigation'
@@ -7,6 +7,7 @@ import { getBiometricPassword, hasBiometricPassword, getBiometryType } from 'com
 import { submitPassword, resolveReauth } from 'common/secureVault'
 import { flushPendingDeepLink } from 'common/deepLink'
 import { flushLockedWcRequests } from 'common/walletConnectPending'
+import { flushLockedKeyringOneOrder } from 'common/keyringOneNotification'
 import { isLockedNow, registerFailedAttempt, resetLockout, getLockState } from 'common/lockout'
 import Page from './page'
 
@@ -35,6 +36,7 @@ class UnlockScreen extends BaseContainer {
 
   componentWillUnmount () {
     if (this.lockTimer) clearTimeout(this.lockTimer)
+    this.cancelWaitUntilActive?.()
     // If the user backs out of a re-auth flow without succeeding, signal cancel
     // so the awaiting caller can resume. afterUnlock() already resolved(true)
     // before goBack, so this is a no-op on success.
@@ -81,8 +83,24 @@ class UnlockScreen extends BaseContainer {
     InteractionManager.runAfterInteractions(() => {
       flushPendingDeepLink()
       flushLockedWcRequests()
+      flushLockedKeyringOneOrder()
     })
   }
+
+  // Resolves true on the next 'active' AppState (false if the screen unmounts first).
+  waitUntilActive = () => new Promise((resolve) => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return
+      this.cancelWaitUntilActive = null
+      subscription.remove()
+      resolve(true)
+    })
+    this.cancelWaitUntilActive = () => {
+      this.cancelWaitUntilActive = null
+      subscription.remove()
+      resolve(false)
+    }
+  })
 
   async componentDidMount () {
     // App locked → block everything (incl. biometric auto-auth) until it expires.
@@ -107,6 +125,18 @@ class UnlockScreen extends BaseContainer {
       // is not needed since a stored copy already proves the device can authenticate.
       const biometryType = await getBiometryType()
       this.setState({ biometryType })
+      // The biometric prompt cannot show while the app is in the background: on Android it
+      // needs the current activity, which is only set when the activity resumes. The screen
+      // can mount before that — e.g. a tap on a notification creates the activity while the
+      // JS runtime is already running (started by an earlier push), or an iOS background
+      // launch. Then the prompt waits for 'active', and the password form is shown
+      // meanwhile so the screen never depends on that event to be usable.
+      if (AppState.currentState === 'background') {
+        this.setState({ isAutoAuthing: false })
+        if (!(await this.waitUntilActive())) return
+        // The user started with the password meanwhile.
+        if (this.state.password) return
+      }
       const stored = await getBiometricPassword()
       if (stored) {
         const ok = await submitPassword(stored)

@@ -8,6 +8,7 @@ import { KEYSTORE } from 'common/constants/redux'
 import { jsonStr2Obj } from './function'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { hasPassword as hasVaultPassword, wipeVault } from './secureVault'
+import { getDataFromSecureStorage, isSecureStorageReady } from './storage/secureStorage'
 
 const WRAP_CIPHER = 'aes-256-gcm'
 const WRAP_IV_LENGTH = 12
@@ -195,38 +196,56 @@ export const getDataStoredInKeychainByKey = async (key, forceReturnValue = false
 }
 
 /**
- * [iOS] need to reset keyring in the case re-install app
- * Issue: https://github.com/oblador/react-native-keychain/issues/135
+ * True when the secure store already holds wallet data (accounts, private keys
+ * or a vault password). A fresh install starts with an empty store.
+ * Needs the secure store open.
  */
-export const resetKeychainWhenAppFirstLaunch = async () => {
-  try {
-    if (ISIOS) {
-      const isAppFirstLaunch = await AsyncStorage.getItem(KEYSTORE.IS_APP_FIRST_LAUNCH)
-
-      // Is the first run app
-      if (jsonStr2Obj(isAppFirstLaunch, null) !== false) {
-        await Keychain.resetInternetCredentials({ server: Config.BIOMETRIC_KEY })
-        await Keychain.resetInternetCredentials({ server: Config.PASSCODE_KEY })
-        await Keychain.resetInternetCredentials({ server: VAULT_USER_PASSWORD })
-        await AsyncStorage.setItem(KEYSTORE.IS_APP_FIRST_LAUNCH, JSON.stringify(false))
-      }
-    }
-  } catch (error) {
-    // error
-  }
+const hasWalletDataInSecureStorage = () => {
+  const accountList = getDataFromSecureStorage(KEYSTORE.SET_ACCOUNT_LIST, [])
+  const privateKeys = getDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, {})
+  return (
+    (Array.isArray(accountList) && accountList.length > 0) ||
+    (!!privateKeys && typeof privateKeys === 'object' && Object.keys(privateKeys).length > 0) ||
+    hasVaultPassword()
+  )
 }
 
 /**
- * Delete data stored in secure storage by key
- * @param {string} key
- * @returns boolean
+ * [iOS] Keychain items outlive an uninstall, so on the first launch after a
+ * (re)install the app's own items are cleared.
+ * Issue: https://github.com/oblador/react-native-keychain/issues/135
+ *
+ * "First launch" = no IS_APP_FIRST_LAUNCH flag in AsyncStorage. The flag alone
+ * is not trusted: items are cleared only when the secure store is also empty,
+ * as it is after a reinstall. If the store holds wallet data, the items belong
+ * to it and only the flag is written.
+ *
+ * Never clears the secure-store key (Config.SECURE_STORAGE_ID): the store
+ * cannot be opened without it while its files exist.
+ *
+ * Await it before reading these items (boot routing reads the legacy passcode).
  */
-export const deleteDataStoredInKeychainByKey = async (key) => {
+export const resetKeychainWhenAppFirstLaunch = async () => {
   try {
-    const deleteStatus = await Keychain.resetInternetCredentials({ server: key })
-    return deleteStatus
+    if (!ISIOS) {
+      return
+    }
+    const isAppFirstLaunch = await AsyncStorage.getItem(KEYSTORE.IS_APP_FIRST_LAUNCH)
+    if (jsonStr2Obj(isAppFirstLaunch, null) === false) {
+      return
+    }
+    // Without the store a reinstall can't be told apart: decide on a later launch.
+    if (!isSecureStorageReady()) {
+      return
+    }
+    if (!hasWalletDataInSecureStorage()) {
+      await Keychain.resetInternetCredentials({ server: Config.BIOMETRIC_KEY })
+      await Keychain.resetInternetCredentials({ server: Config.PASSCODE_KEY })
+      await Keychain.resetInternetCredentials({ server: VAULT_USER_PASSWORD })
+    }
+    await AsyncStorage.setItem(KEYSTORE.IS_APP_FIRST_LAUNCH, JSON.stringify(false))
   } catch (error) {
-    return false
+    // error
   }
 }
 

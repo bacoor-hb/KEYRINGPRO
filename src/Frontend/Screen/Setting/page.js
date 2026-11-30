@@ -1,5 +1,6 @@
-import React from 'react'
-import { View } from 'react-native'
+import React, { useEffect, useRef } from 'react'
+import { Pressable, View } from 'react-native'
+import ReactNativeHapticFeedback from 'react-native-haptic-feedback'
 import MyIcon from 'frontend/Components/UI/MyIcon'
 import MyText from 'frontend/Components/UI/MyText'
 import MyViewPage from 'frontend/Components/UI/MyViewPage'
@@ -13,11 +14,40 @@ import MyLinearGradient from 'frontend/Components/UI/MyLinearGradient'
 import TitleScreen from 'frontend/Components/UI/TitleScreen'
 import ScrollViewBlurHeader from 'frontend/Components/UI/ScrollViewBlurHeader'
 import { APP_VERSION } from 'common/constants/app'
+import { useDevMode, useDevModeUnlocked } from 'common/devMode'
+import { DEV_MODE_MENU_KEY } from './Component/DevMode'
+
+// Hidden developer mode: exactly this many taps on "Version", each within TAP_GAP_MS of the
+// last. The series ends when no tap follows within TAP_GAP_MS; only then is it checked, so
+// fewer or more taps open nothing.
+const DEV_MODE_TAPS = 10
+const DEV_MODE_TAP_GAP_MS = 1000
+// App-standard haptic options (matches the rest of the app).
+const HAPTIC_OPTIONS = { enableVibrateFallback: true, ignoreAndroidSystemSettings: false }
 
 const SettingPage = (_this) => {
   const { func } = _this
   const { handleMenu } = func
   const styles = createStyles()
+  const devMode = useDevMode()
+  const devModeUnlocked = useDevModeUnlocked()
+  const versionTaps = useRef({ count: 0, timer: null })
+
+  useEffect(() => () => clearTimeout(versionTaps.current.timer), [])
+
+  const onVersionPress = () => {
+    const taps = versionTaps.current
+    taps.count += 1
+    clearTimeout(taps.timer)
+    // Light tap the moment the 10th tap lands: stop here (an 11th tap cancels).
+    if (taps.count === DEV_MODE_TAPS) ReactNativeHapticFeedback.trigger('impactLight', HAPTIC_OPTIONS)
+
+    taps.timer = setTimeout(() => {
+      const isExact = taps.count === DEV_MODE_TAPS
+      taps.count = 0
+      if (isExact) handleMenu(DEV_MODE_MENU_KEY)
+    }, DEV_MODE_TAP_GAP_MS)
+  }
 
   const sections = [
     [
@@ -43,9 +73,16 @@ const SettingPage = (_this) => {
         keyScreen: NAME_SCREEN.information,
         icon: images.UIV2.icons.settings.information,
         title: I18n.t('MenuScreen.InformationScreen.titleHeader'),
+        noBorder: !devModeUnlocked
+      },
+      devModeUnlocked && {
+        keyScreen: DEV_MODE_MENU_KEY,
+        icon: images.UIV2.icons.settings.devMode,
+        title: I18n.t('DevMode.label'),
+        rightContent: I18n.t(devMode ? 'DevMode.statusOn' : 'DevMode.statusOff'),
         noBorder: true
       }
-    ],
+    ].filter(Boolean),
     [
       {
         keyScreen: NAME_SCREEN.resetWallet,
@@ -74,7 +111,7 @@ const SettingPage = (_this) => {
               alignItems: 'center',
               justifyContent: 'center'
             }}>
-            <MyText>
+            <MyText className='text-low'>
               {rightContent}
             </MyText>
             <View style={[styles.iconArrow]}>
@@ -127,9 +164,15 @@ const SettingPage = (_this) => {
           ))}
         </View>
       </ScrollViewBlurHeader>
-      <MyText variant='small' className='text-low text-center'>
-        Version {APP_VERSION}
-      </MyText>
+      <Pressable
+        style={styles.versionPress}
+        onPress={onVersionPress}
+        hitSlop={8}
+      >
+        <MyText variant='small' className='text-low text-center'>
+          Version {APP_VERSION}
+        </MyText>
+      </Pressable>
     </MyViewPage>
   )
 }

@@ -175,8 +175,9 @@ const TokenDetailScreenPage = (_this) => {
 
   const styles = createStyles()
 
+  const address = useSelector(s => lowerCase(s.activeAccount?.account?.address || ''))
+
   const routeParams = props?.route?.params || {}
-  const address = lowerCase(routeParams.address || '')
   const accountTokenListRedux = useSelector((s) => s.accountTokenListRedux)
   const accountListRedux = useSelector((s) => s.accountListRedux)
   // View-only accounts hold no key, so they can't sign. The screen still shows
@@ -1021,11 +1022,12 @@ const TokenDetailScreenPage = (_this) => {
               activeOpacity={0.7}
               onPress={() => Linking.openURL(s.url)}
             >
+
               {!!s.icon && <MyIcon uri={s.icon} variant='small' />}
               <MyText
                 variant='small'
                 numberOfLines={1}
-                style={isWebsite ? styles.websiteText : undefined}
+                style={isWebsite ? styles.websiteText : { maxWidth: pixelByWidth(220) }}
               >
                 {s.label}
               </MyText>

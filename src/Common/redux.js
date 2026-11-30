@@ -25,7 +25,8 @@ import sounds from 'assets/Sound'
 import '@walletconnect/react-native-compat'
 
 import {
-  NFT_TYPE_MAP
+  NFT_TYPE_MAP,
+  ON_DEMAND_SETTING_KEYS
 } from 'common/constants/app'
 import {
   chainType,
@@ -48,6 +49,8 @@ import { clearSecureStorage } from './storage/secureStorage'
 import { clearSavedPassword } from './keychain'
 import { NAME_SCREEN } from './constants/navigation'
 import { openIncomingWcRequest } from './walletConnectPending'
+import { deletePushToken } from './pushToken'
+import { resetDevMode } from './devMode'
 import { createRef } from 'react'
 
 const options = {
@@ -138,7 +141,9 @@ export default class ReduxService {
         { action: StorageReduxAction.setWalletConnect, init: initState.arrInit.slice() },
         { action: StorageReduxAction.setCallRequest, init: initState.arrInit.slice() },
         { action: StorageReduxAction.setCurrentCallRequest, init: initState.nullInit },
-        { action: StorageReduxAction.setActiveAccount, init: initState.activeAccount }
+        { action: StorageReduxAction.setActiveAccount, init: initState.activeAccount },
+        { action: StorageReduxAction.setAccount7702, init: initState.account7702 },
+        { action: StorageReduxAction.setAccount7702Acknowledged, init: initState.account7702Acknowledged }
       ]
       if (isResetWallet) {
         storageRedux.push({ action: StorageReduxAction.setBlockChainList, init: initState.blockchainList })
@@ -150,11 +155,14 @@ export default class ReduxService {
         storageRedux.push({ action: StorageReduxAction.setGasPriceSlideValue, init: initState.gasPriceSlideValue })
         storageRedux.push({ action: StorageReduxAction.setAddressRegisteredLiquidity, init: initState.addressRegisteredLiquidity })
         storageRedux.push({ action: StorageReduxAction.setAddressDeletedLiquidity, init: initState.addressDeletedLiquidity })
+        storageRedux.push({ action: StorageReduxAction.setAccount7702, init: initState.account7702 })
+        storageRedux.push({ action: StorageReduxAction.setAccount7702Acknowledged, init: initState.account7702Acknowledged })
         storageRedux.push({ action: StorageReduxAction.setAddressBookHistory, init: initState.arrInit })
         storageRedux.push({ action: StorageReduxAction.setAddressBookInfo, init: initState.objInit })
         storageRedux.push({ action: StorageReduxAction.setMigrationFlags, init: initState.migrationFlags })
         storageRedux.push({ action: StorageReduxAction.setActiveEvmChainIds, init: initState.activeEvmChainIds })
         storageRedux.push({ action: StorageReduxAction.setAccountTokenList, init: initState.accountTokenList })
+        storageRedux.push({ action: StorageReduxAction.setKeyringOneCache, init: initState.keyringOneCache })
         storageRedux.push({ action: StorageReduxAction.setAiSearchHistory, init: initState.aiSearchHistory })
         // The threads are gone, so no thread can still be "dismissed" — the pills
         // must be back up the next time AI Search is opened.
@@ -190,6 +198,10 @@ export default class ReduxService {
   }
 
   static async restoreWallet () {
+    // Stop pushes for the wallet being removed (KEYRING ONE trades, WalletConnect requests).
+    await deletePushToken()
+    // Back to a fresh install: developer mode off, password asked again.
+    await resetDevMode()
     try {
       await clearSavedPassword()
       await ReduxService.resetReduxData(true)
@@ -467,7 +479,8 @@ export default class ReduxService {
         removeCallRequest(accountIndex, payload, false)
         if (walletConnectRedux[accountIndex].isWalletConnectV2) {
           const connector = await getConnectorV2()
-          const response = formatJsonRpcErrorForWalletConnectV2(payload)
+          // An empty messageInput answers with the standard "User rejected methods." error.
+          const response = formatJsonRpcErrorForWalletConnectV2(payload, messageInput)
           await connector.respondSessionRequest({
             topic: payload.topic,
             response: response
@@ -610,11 +623,20 @@ export default class ReduxService {
     }
   }
 
+  /**
+   * Fetch the app settings (setting/others) and store them in settingsRedux, without the
+   * on-demand keys (ON_DEMAND_SETTING_KEYS) nothing reads from Redux.
+   * @returns {Promise<void>}
+   */
   static async setAppSettings () {
     const configs = await BaseAPI.getAppSettings()
 
     if (configs?.others) {
-      this.callDispatchAction(StorageReduxAction.setAppSettings(configs))
+      const others = { ...configs.others }
+      ON_DEMAND_SETTING_KEYS.forEach((key) => {
+        delete others[key]
+      })
+      this.callDispatchAction(StorageReduxAction.setAppSettings({ ...configs, others }))
     }
   }
 
@@ -763,6 +785,12 @@ export default class ReduxService {
     // restored wallet doesn't inherit pools tied to a different account.
     this.callDispatchAction(StorageReduxAction.setAddressRegisteredLiquidity(initState.addressRegisteredLiquidity.slice()))
     this.callDispatchAction(StorageReduxAction.setAddressDeletedLiquidity({ ...initState.addressDeletedLiquidity }))
+    // EIP-7702 delegation is per address — re-check for the restored accounts.
+    this.callDispatchAction(StorageReduxAction.setAccount7702({ ...initState.account7702 }))
+    // The old wallet's "I understood" must not silence the caution for the restored one.
+    this.callDispatchAction(StorageReduxAction.setAccount7702Acknowledged({ ...initState.account7702Acknowledged }))
+    // KEYRING ONE status / orders of the old wallet's accounts: never refreshed again.
+    this.callDispatchAction(StorageReduxAction.setKeyringOneCache({ ...initState.keyringOneCache }))
     // Persist the cleared values immediately — see resetReduxData.
     flushPendingAsyncStorageWrites()
   }
@@ -988,6 +1016,55 @@ export default class ReduxService {
     if (nextCount > 0) next[key] = nextCount
     else delete next[key]
     this.callDispatchAction(PageReduxAction.setTokenLoading(next))
+  }
+
+  // -- per-address EIP-7702 delegation (persisted, checked once per app launch when first shown) --
+  static getAccount7702 = () => {
+    const { account7702Redux } = storeRedux.getState()
+    return account7702Redux || {}
+  }
+
+  // Shallow-merge `patch` into one address's entry.
+  static updateAccount7702 = (address, patch) => {
+    if (!address) return
+    const key = lowerCase(address)
+    const current = ReduxService.getAccount7702()
+    this.callDispatchAction(StorageReduxAction.setAccount7702({
+      ...current,
+      [key]: { ...current[key], ...patch }
+    }))
+  }
+
+  // Replace the whole map (e.g. a disabled chain removed from every account).
+  static setAccount7702 = (next) => {
+    this.callDispatchAction(StorageReduxAction.setAccount7702(next || {}))
+  }
+
+  // Drop one address's entry (account deleted).
+  static removeAccount7702 = (address) => {
+    if (!address) return
+    const key = lowerCase(address)
+    const current = ReduxService.getAccount7702()
+    if (!current[key]) return
+    const next = { ...current }
+    delete next[key]
+    this.callDispatchAction(StorageReduxAction.setAccount7702(next))
+  }
+
+  // -- EIP-7702 delegations acknowledged via "I understood" (persisted) --
+  static getAccount7702Acknowledged = () => {
+    const { account7702AcknowledgedRedux } = storeRedux.getState()
+    return account7702AcknowledgedRedux || {}
+  }
+
+  // Replace one address's acknowledged snapshot; `chains` empty/null removes it.
+  static setAccount7702AcknowledgedFor = (address, chains) => {
+    if (!address) return
+    const key = lowerCase(address)
+    const next = { ...ReduxService.getAccount7702Acknowledged() }
+    if (chains && Object.keys(chains).length) next[key] = chains
+    else delete next[key]
+    this.callDispatchAction(StorageReduxAction.setAccount7702Acknowledged(next))
   }
 
   static getActiveEvmChainIds = () => {

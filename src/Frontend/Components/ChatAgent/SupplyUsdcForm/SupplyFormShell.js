@@ -234,6 +234,7 @@ export default function SupplyFormShell ({
       // the key read for the payment is handed back to the flow — a keycard user
       // taps once for the whole supply instead of three times.
       onKey: lendKey,
+      language,
       path: X402_PATH.supplyUsdc,
       query: {
         action: 'supply_usdc',
@@ -259,7 +260,7 @@ export default function SupplyFormShell ({
         })
       })
     })
-  }, [chainId, walletAddress, market, asset, amount, markX402Paid])
+  }, [chainId, walletAddress, market, asset, amount, markX402Paid, language])
 
   const { step, approveHash, supplyHash, error, received, execute } = useSupplyFlow({
     market,
@@ -584,8 +585,10 @@ export default function SupplyFormShell ({
                   <TouchableOpacity
                     key={p}
                     activeOpacity={0.7}
+                    // shiftedBy(-2), not div(100): div rounds HALF_UP to 20
+                    // decimals, which can push 100% above the spendable itself.
                     onPress={() => {
-                      setAmount(spendableBn.times(p).div(100).decimalPlaces(decimals, BigNumber.ROUND_DOWN).toFixed())
+                      setAmount(spendableBn.times(p).shiftedBy(-2).decimalPlaces(decimals, BigNumber.ROUND_DOWN).toFixed())
                       setTouched(true)
                     }}
                   >

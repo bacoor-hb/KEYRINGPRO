@@ -4,7 +4,6 @@ import Page from './page'
 import I18n from 'assets/Lang'
 import * as RNFS from '@dr.pogodin/react-native-fs'
 import {
-  decryptBackupFileContent,
   convertNFCPayloadTextToReadableText,
   getAddressFromNFCData,
   getPrivateKeyHashFromNFCData,
@@ -497,7 +496,8 @@ class KeyCardOperation extends BaseContainer {
         })[0]
 
         if (findAccount) {
-          const privateKeyFromHash = decryptBackupFileContent(privateKeyHashWithoutAddress, findAccount.passwordFile.toString())
+          // Reads both the v2 card envelope and the older card format.
+          const privateKeyFromHash = await this.nfcProxy.decryptDataNfc(privateKeyHashWithoutAddress, findAccount.passwordFile.toString())
           const addressFromHash = getAddressFromNFCData(privateKeyHash)
 
           if (addressFromHash !== address || !privateKeyFromHash) {

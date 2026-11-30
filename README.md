@@ -10,10 +10,10 @@ Website: [keyring.app](https://keyring.app)
 
 - **Self-custodial, multi-account** — private-key hot wallets, view-only
   accounts, and NFC KeyCard hardware-backed accounts
-- **Multi-chain (EVM)** — 23 built-in networks: Ethereum, Optimism, BNB Chain,
+- **Multi-chain (EVM)** — 22 built-in networks: Ethereum, Optimism, BNB Chain,
   Base, Arbitrum, Avalanche, Polygon, Unichain, Plasma, HyperEVM, Stable,
-  Mantle, Celo, MegaETH, Gnosis, Katana, Monad, Ink, Tempo, Robinhood, Sei,
-  Blast and Arc — plus any other EVM network you add yourself
+  Mantle, Celo, MegaETH, Gnosis, Katana, Monad, Ink, Tempo, Robinhood, Sei
+  and Arc — plus any other EVM network you add yourself
 - **WalletConnect v2** — per-account dApp connections with a built-in
   connection-safety assessment
 - **DeFi** — liquidity pool management (view positions, add liquidity),
@@ -21,7 +21,11 @@ Website: [keyring.app](https://keyring.app)
 - **Tokens & NFTs** — send/receive ERC-20 tokens and NFTs, add custom tokens,
   view balances and transaction history
 - **Built-in AI assistant** — chat with an on-chain AI agent that helps perform
-  wallet actions with user approval, such as adding liquidity to a pool or sending tokens
+  wallet actions with user approval, such as adding liquidity to a pool or sending
+  tokens, and prediction markets (Polymarket)
+- **KEYRING ONE trading** — link an account over WalletConnect, follow limit
+  orders and receive trade notifications
+- **EIP-7702** — delegation detection and revert to EOA
 - **Security-first** — new-account private keys are generated with viem's
   `generatePrivateKey` (cryptographically secure RNG). Each private key is
   encrypted with the user's password and stored in an encrypted secure store.

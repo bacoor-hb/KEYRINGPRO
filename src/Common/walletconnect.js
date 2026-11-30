@@ -20,6 +20,10 @@ import { isURL } from './function'
 let walletconnectV2Core
 let walletKit
 
+// True while this JS context holds an open relay socket. Requests then arrive through
+// session_request, which sets the exact badge from the pending list.
+export const isWalletKitRelayConnected = () => !!walletKit?.core?.relayer?.connected
+
 // EIP-5792: reject these with Method Not Found (wallet doesn't implement send/status flow)
 const UNSUPPORTED_EIP5792_METHODS = [
   'wallet_sendCalls',

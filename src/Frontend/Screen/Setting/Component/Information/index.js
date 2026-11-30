@@ -14,9 +14,8 @@ import MyRowItem from 'frontend/Components/UI/MyRowItem'
 import { cn } from 'common/tailwind'
 import ScrollViewBlurHeader from 'frontend/Components/UI/ScrollViewBlurHeader'
 
-const Information = () => {
+const Information = ({ _this }) => {
   const sns = ReduxService.getSettingOther('keyring_sns')
-
   const styles = createStyles()
 
   const handleExplorer = (type = 'termsOfService') => {
@@ -151,7 +150,12 @@ const Information = () => {
   }
   return (
     <MyViewPage isUseDrawer style={styles.container}>
-      <TitleDrawer absolute hasBlur title={I18n.t('MenuScreen.InformationScreen.titleHeader')} leftIcon={images.UIV2.icons.settings.information} />
+      <TitleDrawer
+        absolute
+        hasBlur
+        title={I18n.t('MenuScreen.InformationScreen.titleHeader')}
+        leftIcon={images.UIV2.icons.settings.information}
+      />
       <View style={{ height: pixelByHeight(8) }} />
       <ScrollViewBlurHeader isUseDrawer contentContainerStyle={styles.contentContainer} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
         <View>

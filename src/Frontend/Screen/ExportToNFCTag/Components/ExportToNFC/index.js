@@ -1,6 +1,6 @@
 import { View } from 'react-native'
 import I18n from 'assets/Lang'
-import React from 'react'
+import React, { useState } from 'react'
 import createStyles from './styles'
 import MyViewPage from 'frontend/Components/UI/MyViewPage'
 import TitleDrawer from 'frontend/Components/UI/TitleDrawer'
@@ -20,6 +20,18 @@ const HEIGHT_JSON = WIDTH_JSON * 1.16363636364 // 320/275
 const ExportToNFC = ({ _this }) => {
   const { handleExportToNFC } = _this
   const styles = createStyles()
+  // Preparing the card data takes a few seconds (key derivation); show it and
+  // ignore further taps meanwhile.
+  const [isPreparing, setIsPreparing] = useState(false)
+  const onNext = async () => {
+    if (isPreparing) return
+    setIsPreparing(true)
+    try {
+      await handleExportToNFC()
+    } finally {
+      setIsPreparing(false)
+    }
+  }
 
   const renderJSON = (nameJson) => {
     return (
@@ -41,7 +53,7 @@ const ExportToNFC = ({ _this }) => {
         leftIcon={images.UIV2.icons.home.exportNFCKeycard}
         title={I18n.t('v2.exportNfc.exportToNfcTag')}
         rightElement={
-          <MyButton onPress={handleExportToNFC} size='small' label={I18n.t('Initial.btnNext')} />
+          <MyButton onPress={onNext} isLoading={isPreparing} size='small' label={I18n.t('Initial.btnNext')} />
         }
       />
       <View style={{ paddingTop: pixelByHeight(8) }} />

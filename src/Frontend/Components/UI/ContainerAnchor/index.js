@@ -1,14 +1,18 @@
-import { Colors, pixelByWidth } from 'common/styles'
-import { useState } from 'react'
+import { Colors, PADDING_TOP_CONTAINER_DRAWER, pixelByWidth } from 'common/styles'
+import { useLayoutEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import MyBgBlur from '../MyBlur'
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
+    // iOS: overlay pinned to the top, content scrolls underneath the blur.
+    // Android: normal flow, content starts below the anchor.
+    ...(ISIOS && {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0
+    }),
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     overflow: 'hidden',
@@ -19,10 +23,17 @@ const styles = StyleSheet.create({
 const ContainerAnchor = ({ defaultColor = 'transparent', fallbackColor = Colors.BLACK, children, style, onSetHeightContainer }) => {
   const [heightContainer, setHeightContainer] = useState(0)
 
+  useLayoutEffect(() => {
+    if (!ISIOS) {
+      onSetHeightContainer?.(PADDING_TOP_CONTAINER_DRAWER)
+    }
+  }, [])
+
   const onLayout = (event) => {
     const { height } = event.nativeEvent.layout
     setHeightContainer(height)
-    onSetHeightContainer?.(height)
+    // Only the absolute (iOS) overlay needs the content below offset by its height
+    if (ISIOS) onSetHeightContainer?.(height)
   }
 
   return (
@@ -37,7 +48,7 @@ const ContainerAnchor = ({ defaultColor = 'transparent', fallbackColor = Colors.
           defaultColor={defaultColor}
           fallbackColor={fallbackColor}
           height={heightContainer} />
-        <View style={{ paddingLeft: pixelByWidth(16), paddingRight: pixelByWidth(16) }} className='relative z-10'>
+        <View style={{ paddingLeft: pixelByWidth(ISIOS ? 16 : 0), paddingRight: pixelByWidth(ISIOS ? 16 : 0) }} className='relative z-10'>
           {children}
         </View>
       </View>

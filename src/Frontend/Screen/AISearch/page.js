@@ -16,10 +16,12 @@ import MyIcon from 'frontend/Components/UI/MyIcon'
 import MessageBubble from 'frontend/Components/ChatAgent/MessageBubble'
 import X402SignModal from 'frontend/Components/ChatAgent/X402SignModal'
 import DateSeparator, { shouldShowDateSeparator } from 'frontend/Components/ChatAgent/DateSeparator'
+import { groupMessagesIntoTurns } from 'frontend/Components/ChatAgent/chatTurns'
 import TypingIndicator from 'frontend/Components/ChatAgent/TypingIndicator'
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback'
-import { getAgent } from 'frontend/Services/keyringAgent'
-import { Colors, pixelByHeight, getSafeAreaValues } from 'common/styles'
+import { getAgent, getAgentSubagents, applyPredictionGeoblock } from 'frontend/Services/keyringAgent'
+import { getSubagentsFromResponse, filterMessagesBySubagents } from 'frontend/Components/ChatAgent/subagentVisibility'
+import { Colors, pixelByHeight, getSafeAreaValues, getHeightHeader } from 'common/styles'
 import { lowerCase } from 'common/function'
 import styles from './styles'
 import MyText from 'frontend/Components/UI/MyText'
@@ -28,6 +30,7 @@ import { getAiMessages, setAiMessages, makeMessageId } from 'common/aiSearchHist
 import useInitSuggestions from 'frontend/Hooks/useInitSuggestions'
 import useX402Fees from 'frontend/Hooks/useX402Fees'
 import useSuggestionTree from 'frontend/Hooks/useSuggestionTree'
+import usePredictionGeoblock from 'frontend/Hooks/usePredictionGeoblock'
 import InitSuggestions from 'frontend/Components/ChatAgent/InitSuggestions'
 import { getRootSuggestions, getCallAgentNode, hasChildren, getBranchReply } from 'frontend/Components/ChatAgent/InitSuggestions/suggestionTree'
 import GlassView from 'frontend/Components/UI/GlassView'
@@ -89,6 +92,13 @@ const AISearchContent = (_this) => {
   // through the normal chat() pipeline (safe on cores that predate runTool).
   // Shape: { name, args }.
   const directTool = props?.route?.params?.directTool
+  // Remote subagent flags (settings others `keyring_AI_AGENT_CONFIG`). When the
+  // admin switches a subagent off, the messages it produced are hidden right
+  // away (see the `data` memo).
+  const aiAgentConfig = props?.aiAgentConfig
+  // Polymarket geoblock for the current IP (VN always blocked). Blocked turns
+  // prediction off (see getAgentSubagents), and a flip re-runs the `data` memo.
+  const predictionGeoBlocked = usePredictionGeoblock()
 
   const agentRef = useRef(null)
   if (!agentRef.current) agentRef.current = getAgent()
@@ -147,6 +157,20 @@ const AISearchContent = (_this) => {
   const [input, setInput] = useState('')
   const [isThinking, setIsThinking] = useState(false)
   const [footerHeight, setFooterHeight] = useState(0)
+  // Height of the list's frame (whole screen area the thread scrolls in). Used
+  // to size the just-sent turn to one viewport — see "Scrolling" below.
+  const [listHeight, setListHeight] = useState(0)
+  // id of the user message the user SENT in this screen session. Its turn is the
+  // one parked at the top of the viewport (ChatGPT-style). null after a restore
+  // / thread switch, so reopening a conversation still rests on the newest
+  // message the normal way.
+  const [anchorId, setAnchorId] = useState(null)
+  // Whether the anchored question should be KEPT at the top while its turn grows
+  // (a reply longer than the screen). True from send until the user takes over —
+  // drags the list or opens the keyboard — after which nothing moves on its own.
+  const pinnedRef = useRef(false)
+  const lastAnchorHeightRef = useRef(0)
+  const turnMinHeightRef = useRef(0)
   // Live keyboard height as a Reanimated shared value (negative while the keyboard
   // is up — it's meant to be used directly as a translateY). This drives the
   // footer's lift on the UI thread, in sync with the real keyboard frame, on both
@@ -191,6 +215,13 @@ const AISearchContent = (_this) => {
     setX402Req(null)
     resolve?.(signature)
   }, [])
+
+  // The geoblock check runs when this screen opens and usually answers after the
+  // agent was built — apply each result to the live agent (prediction subagent
+  // taken off while blocked, put back when not).
+  useEffect(() => {
+    applyPredictionGeoblock(agentRef.current, predictionGeoBlocked)
+  }, [predictionGeoBlocked])
 
   // setUserContext replaces the whole context, so set wallet + chain together.
   // The agent's normalizeChain accepts a decimal chain id, so pass it as-is.
@@ -246,6 +277,9 @@ const AISearchContent = (_this) => {
   // screen ~60x and re-lay out the list each time (the stutter).
   useEffect(() => {
     const show = KeyboardEvents.addListener('keyboardWillShow', (e) => {
+      // The user is about to type / edit a field inside a bubble: from here on
+      // the keyboard scroller owns the list position, the pin must not fight it.
+      pinnedRef.current = false
       setKeyboardHeight(e.height)
       // Same value, synchronously into a ref: a field focused inside a message
       // bubble parks its focus until the real keyboard frame is known, and this
@@ -307,7 +341,10 @@ const AISearchContent = (_this) => {
     seededRef.current = seeded
     seedAppliedRef.current = false
     // A restore opens on the newest message — which, inverted, is simply where
-    // the list already is. No scroll needed.
+    // the list already is. No scroll needed, and no turn is anchored (the
+    // anchor is only for a question sent in THIS session).
+    setAnchorId(null)
+    pinnedRef.current = false
     setMessages(seeded)
   }, [walletAddress, sessionKey, historyMap])
 
@@ -340,9 +377,25 @@ const AISearchContent = (_this) => {
   // onContentSizeChange scroller, and the follow-bottom tracking that decided
   // whether an arriving message was allowed to move the list.
 
-  // Jump to the newest message. The ONLY programmatic scroll left on this
-  // screen: the jump-to-bottom button, and bringing the user back down when
-  // they send while scrolled up. Nothing scrolls when content arrives.
+  // ChatGPT-style send. The thread is rendered one TURN per cell (question +
+  // its replies, see chatTurns.js). The turn the user just sent gets a
+  // minHeight of exactly one viewport (list frame minus the floating header and
+  // the composer clearance), so with the list resting at offset 0 its question
+  // sits at the TOP of the screen and the empty space falls below it. The
+  // typing indicator and then the reply lay out into that space in the same
+  // layout pass — no scroll when the reply lands, and the older turns are
+  // pushed up out of view the moment the question is sent.
+  //
+  // A reply TALLER than that space would grow the turn, and inverted growth
+  // pushes the question up off the screen (the list stays anchored to the
+  // reply's end). While pinned, the turn's onLayout scrolls by the overflow so
+  // the question stays at the top and the user reads the reply from its start,
+  // scrolling down themselves — ChatGPT again. The pin drops as soon as the
+  // user drags the list or opens the keyboard.
+
+  // Jump to the newest message. Used by the jump-to-bottom button, and to bring
+  // the user back down when they send while scrolled up (offset 0 is where the
+  // new question is parked at the top).
   const scrollToBottom = useCallback((animated = true) => {
     listRef.current?.scrollToOffset?.({ offset: 0, animated })
   }, [])
@@ -359,6 +412,35 @@ const AISearchContent = (_this) => {
   }, [chatKeyboard])
 
   scrollToBottomRef.current = scrollToBottom
+
+  // One viewport of free space for the anchored turn. The bottom term mirrors
+  // the ListHeaderComponent padding, the top term FlatListBlurHeader's padding.
+  const turnMinHeight = listHeight > 0
+    ? Math.max(0, listHeight - getHeightHeader(true) - footerHeight - keyboardHeight - pixelByHeight(20))
+    : 0
+  turnMinHeightRef.current = turnMinHeight
+
+  // Start a new anchored turn (called right as the user's message is added).
+  const anchorTurn = useCallback((userMessageId) => {
+    pinnedRef.current = true
+    lastAnchorHeightRef.current = 0
+    setAnchorId(userMessageId)
+  }, [])
+
+  // The anchored turn's layout. Only acts while pinned and only when the turn
+  // GREW past one viewport — a reply (or a widget inside it) longer than the
+  // screen. Scrolling by the overflow keeps the question at the top.
+  const handleAnchorLayout = useCallback((e) => {
+    const h = e.nativeEvent.layout.height
+    const grew = h > lastAnchorHeightRef.current + 1
+    lastAnchorHeightRef.current = h
+    if (!pinnedRef.current || !grew) return
+    const overflow = h - turnMinHeightRef.current
+    if (overflow > 1) listRef.current?.scrollToOffset?.({ offset: overflow, animated: false })
+  }, [])
+
+  // The user grabbed the list — from now on it is theirs.
+  const handleScrollBeginDrag = useCallback(() => { pinnedRef.current = false }, [])
 
   const handleScrollToBottom = useCallback(() => {
     setShowScrollDown(false)
@@ -391,6 +473,7 @@ const AISearchContent = (_this) => {
     // that pairing is how we later tell an answered question from one the user
     // stopped/abandoned (see isQuestionAnswered).
     const userMessageId = makeMessageId()
+    anchorTurn(userMessageId)
     setMessages((prev) => [...prev, { role: 'user', content: trimmed, timestamp: Date.now(), id: userMessageId }])
     setInput('')
     Keyboard.dismiss()
@@ -454,6 +537,10 @@ const AISearchContent = (_this) => {
         ...(showMenu ? { suggestionPath: [menuNode.key], suggestionLocale: menuLocale, isLocal: true } : {}),
         timestamp: Date.now(),
         messageId: res?.messageId || null,
+        // Which subagents served this turn (config keys, e.g. ['prediction']).
+        // While the admin has one of them switched off, this reply and its
+        // question are hidden. The canned menu belongs to no subagent.
+        subagents: showMenu ? [] : getSubagentsFromResponse(res),
         // Link this reply to the question it answers, so a later open can tell
         // this question was actually answered (see isQuestionAnswered).
         replyToId: userMessageId,
@@ -462,10 +549,10 @@ const AISearchContent = (_this) => {
         // picks). Rendered stacked at the end of the list.
         actionButtons: Array.isArray(res?.actionButtons) ? res.actionButtons : []
       }])
-      // No scroll here on purpose. The list is inverted and already rests on the
-      // newest content, so the reply simply appears in place. An earlier version
-      // scrolled to park the question at the top, which meant the reply rendered
-      // at the bottom and THEN slid away — the movement that read as sluggish.
+      // No scroll here on purpose. The question's turn already holds one
+      // viewport of space below it (see "Scrolling"), so the reply lays out
+      // right under the question in place. Only a reply taller than the screen
+      // nudges the list, from the turn's onLayout, to keep the question on top.
     } catch (err) {
       // User tapped Stop (or sent a replacement message) — the turn was cancelled
       // on purpose. The agent rolled its history back, so just leave the user's
@@ -498,7 +585,7 @@ const AISearchContent = (_this) => {
       if (inFlightPromiseRef.current === turnPromise) inFlightRef.current = false
       if (seq === requestSeqRef.current) setIsThinking(false)
     }
-  }, [])
+  }, [anchorTurn])
 
   // How long the typing indicator runs before a LOCAL (canned) reply lands. A
   // real turn has genuine latency; a local one is instant, and popping the answer
@@ -521,11 +608,15 @@ const AISearchContent = (_this) => {
   // a language switch. Because the pills ride on the MESSAGE, every level the
   // user drilled through stays in the thread and stays tappable; only the
   // floating root pair is taken down (see the dismiss in select below).
-  const appendLocalTurn = useCallback((userText, botText, path, locale) => {
+  const appendLocalTurn = useCallback((userText, botText, path, locale, subagent) => {
     const userMessageId = makeMessageId()
     const now = Date.now()
+    // The subagent the tapped branch belongs to (e.g. 'prediction'), stamped on
+    // both messages so the turn is hidden while that subagent is switched off.
+    const subagents = subagent ? [subagent] : []
     // The tap echoes immediately — only the ANSWER waits.
-    setMessages((prev) => [...prev, { role: 'user', content: userText, timestamp: now, id: userMessageId }])
+    anchorTurn(userMessageId)
+    setMessages((prev) => [...prev, { role: 'user', content: userText, timestamp: now, id: userMessageId, subagents }])
     // The user tapped while possibly scrolled up — their own message must land
     // in view. A no-op when they were already at the newest message.
     scrollToBottomRef.current()
@@ -546,11 +637,12 @@ const AISearchContent = (_this) => {
         // Carried down every level so a drill-down started by typing keeps that
         // language all the way to the leaf, instead of reverting to the app's.
         suggestionLocale: locale,
+        subagents,
         uiActions: [],
         actionButtons: []
       }])
     }, LOCAL_REPLY_DELAY)
-  }, [])
+  }, [anchorTurn])
 
   // Walks the suggestion tree: branches drill down locally via appendLocalTurn,
   // leaves send a real turn. The prompt is translated app copy, so the reply
@@ -576,6 +668,8 @@ const AISearchContent = (_this) => {
   // tap looks like it did nothing.
   const handlePressSupport = useCallback(() => {
     Keyboard.dismiss()
+    // The user asked for the pills — show them, don't hold the question on top.
+    pinnedRef.current = false
     restoreInitSuggestionsRef.current()
     scrollToBottomRef.current()
   }, [])
@@ -728,17 +822,31 @@ const AISearchContent = (_this) => {
   // the screenful the user can actually see, and the older ones stay unmounted
   // until scrolled to. No hand-rolled windowing needed.
   //
+  // Each CELL is a TURN (a user message + the replies that follow it), newest
+  // turn first — see chatTurns.js. Grouping is what lets the turn the user just
+  // sent take one viewport of height (see "Scrolling"). Inside a turn the
+  // messages are chronological, top to bottom.
+  //
   // The date separator still belongs above its message and is still computed
-  // against the message that PRECEDES it in time — which, after reversing, is
-  // the NEXT element in this array. Each row draws its own separator first, and
-  // since rows come out upright the separator lands above the bubble as usual.
+  // against the message that PRECEDES it in time, across turn boundaries. Each
+  // message draws its own separator first, so it lands above the bubble.
+  //
+  // Messages of a subagent the admin switched off are dropped here (render only —
+  // `messages` and the stored history keep them, so switching it back on brings
+  // them back). Depends on `aiAgentConfig`, so a config change applies at once.
+  const turns = useMemo(() => {
+    const visible = filterMessagesBySubagents(messages, getAgentSubagents(aiAgentConfig, predictionGeoBlocked))
+    return groupMessagesIntoTurns(visible, shouldShowDateSeparator)
+  }, [messages, aiAgentConfig, predictionGeoBlocked])
+
+  // Only the NEWEST turn can be anchored, and only when it is the question the
+  // user sent in this session. Just that cell's item is replaced, so a typing
+  // toggle or keyboard resize re-renders one cell rather than the whole list.
+  const isTailAnchored = !!anchorId && turns[0]?.userId === anchorId
   const data = useMemo(() => {
-    const reversed = messages.slice().reverse()
-    return reversed.map((item, index) => ({
-      ...item,
-      showDateSeparator: shouldShowDateSeparator(item, reversed[index + 1])
-    }))
-  }, [messages])
+    if (!isTailAnchored) return turns
+    return [{ ...turns[0], anchored: true, minHeight: turnMinHeight, showTyping: isThinking, showSuggestions }, ...turns.slice(1)]
+  }, [turns, isTailAnchored, turnMinHeight, isThinking, showSuggestions])
 
   // NO counter-flip here. React Native's `inverted` prop already applies
   // scaleY: -1 to BOTH the backing ScrollView and its cell renderers, so rows
@@ -746,26 +854,49 @@ const AISearchContent = (_this) => {
   // transform and turned all the text upside down.
   const renderItem = useCallback(
     ({ item }) => (
-      <View>
-        {/* Drawn FIRST so it sits above the bubble on screen, i.e. between this
-            message and the older one, exactly as before the flip. */}
-        {item.showDateSeparator && <DateSeparator timestamp={item.timestamp} />}
-        <MessageBubble
-          message={item}
-          onSend={sendMessage}
-          onCopyHash={handleCopyHash}
-          onPersist={handleWidgetPersist}
-          onPropsUpdate={handleWidgetPropsUpdate}
-          onSelectSuggestion={selectSuggestion}
-          selectable={MESSAGE_SELECTABLE}
-          // The screen container, so a widget nested in this bubble can open a
-          // real app drawer (this.openDrawer) — its own MyDrawerUI would be
-          // positioned against the bubble, not the screen.
-          screenRef={_this.func}
-        />
+      <View
+        // The anchored (just-sent) turn fills one viewport so its question sits
+        // at the top with the free space below it — see "Scrolling".
+        style={item.anchored ? { minHeight: item.minHeight } : undefined}
+        onLayout={item.anchored ? handleAnchorLayout : undefined}
+      >
+        {item.messages.map((message) => (
+          <View key={message.key}>
+            {/* Drawn FIRST so it sits above the bubble on screen, i.e. between
+                this message and the older one. */}
+            {message.showDateSeparator && <DateSeparator timestamp={message.timestamp} />}
+            <MessageBubble
+              message={message}
+              onSend={sendMessage}
+              onCopyHash={handleCopyHash}
+              onPersist={handleWidgetPersist}
+              onPropsUpdate={handleWidgetPropsUpdate}
+              onSelectSuggestion={selectSuggestion}
+              selectable={MESSAGE_SELECTABLE}
+              // The screen container, so a widget nested in this bubble can open a
+              // real app drawer (this.openDrawer) — its own MyDrawerUI would be
+              // positioned against the bubble, not the screen.
+              screenRef={_this.func}
+            />
+          </View>
+        ))}
+        {/* Inside the anchored turn (not the list header) so it takes part of
+            the turn's viewport height: it appearing / disappearing never moves
+            the question. */}
+        {item.showTyping ? <TypingIndicator /> : null}
+        {/* Same for the intro + root pills: inside the anchored turn they sit
+            RIGHT UNDER the reply and the turn's free space falls below them.
+            In the list header they would sit below that free space, leaving a
+            screen-tall gap between the reply and the pills. */}
+        {item.showSuggestions ? (
+          <>
+            <MyText style={styles.textIntroduce}>{I18n.t('AISearch.suggestionsIntro')}</MyText>
+            <InitSuggestions options={rootSuggestions} onSelect={selectSuggestion} />
+          </>
+        ) : null}
       </View>
     ),
-    [sendMessage, handleCopyHash, handleWidgetPersist, handleWidgetPropsUpdate, selectSuggestion, _this.func]
+    [sendMessage, handleCopyHash, handleWidgetPersist, handleWidgetPropsUpdate, selectSuggestion, handleAnchorLayout, rootSuggestions, _this.func]
   )
 
   // Lift the floating footer (and the jump-to-bottom button riding above it) by
@@ -802,7 +933,7 @@ const AISearchContent = (_this) => {
           ref={listRef}
           style={styles.list}
           data={data}
-          keyExtractor={(item, index) => item.id || (item.replyToId ? `reply-${item.replyToId}` : `${item.role}-${item.timestamp}-${index}`)}
+          keyExtractor={(item) => item.key}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           // THE INVERSION. The list is flipped vertically, so index 0 renders at
@@ -823,7 +954,9 @@ const AISearchContent = (_this) => {
           // normal top-to-bottom order — only the blocks themselves swap ends.
           ListHeaderComponent={(
             <View style={{ paddingBottom: footerHeight + keyboardHeight + pixelByHeight(20) }}>
-              {isThinking ? <TypingIndicator /> : null}
+              {/* Rendered here only when no turn is anchored; otherwise it lives
+                  inside the anchored turn (see renderItem). */}
+              {isThinking && !isTailAnchored ? <TypingIndicator /> : null}
               {/* The agent's opening line, sitting directly above the pills at
                   the bottom of the screen rather than at the top of the thread.
                   NOT tied to `showSuggestions`: tapping a pill takes the pills
@@ -841,9 +974,10 @@ const AISearchContent = (_this) => {
                   getRootSuggestions). Every deeper level renders inside the reply
                   that produced it (see MessageBubble's suggestionPath), which is
                   what keeps earlier levels on screen and tappable. */}
-              {showSuggestions && (
+              {/* Inside the anchored turn instead while one exists (renderItem). */}
+              {showSuggestions && !isTailAnchored && (
                 <>
-                  {messages.length ? (
+                  {data.length ? (
                     <MyText style={styles.textIntroduce}>
                       {I18n.t('AISearch.suggestionsIntro')}
                     </MyText>
@@ -857,6 +991,8 @@ const AISearchContent = (_this) => {
             <MyText style={styles.textIntroduce}>{I18n.t('AISearch.welcome')}</MyText>
           )}
           onScroll={handleScroll}
+          onScrollBeginDrag={handleScrollBeginDrag}
+          onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}
           scrollEventThrottle={16}
           // Defaults to TRUE on Android only. It detaches offscreen rows, so
           // scrolling back over them remounts and re-measures each bubble — with
@@ -913,7 +1049,7 @@ const AISearchContent = (_this) => {
 
         {/* Jump-to-bottom — floats just above the input, only while scrolled up.
             Rides the same keyboard translate as the footer so it stays glued to it. */}
-        {showScrollDown && messages.length > 0 && (
+        {showScrollDown && data.length > 0 && (
           <Reanimated.View
             style={[styles.scrollDownWrap, { bottom: footerHeight }, footerAnimStyle]}
             pointerEvents='box-none'

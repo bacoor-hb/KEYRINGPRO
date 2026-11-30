@@ -27,13 +27,14 @@ import SettingScreen from 'frontend/Screen/Setting'
 import ExportToNFCTagScreen from 'frontend/Screen/ExportToNFCTag'
 import WalletConnectScreen from 'frontend/Screen/WalletConnect'
 import SendReceivedHistory from 'frontend/Screen/SendReceivedHistory'
-import ViewPrivateKeyScreen from 'frontend/Screen/ViewPrivateKey'
 import SecurityUpgradeScreen from 'frontend/Screen/SecurityUpgradeScreen'
 import UnlockScreen from 'frontend/Screen/UnlockScreen'
 import TokenListScreen from 'frontend/Screen/TokenList'
 import TokenDetailScreen from 'frontend/Screen/TokenDetailScreen'
 import AISearchScreen from 'frontend/Screen/AISearch'
 import WalletConnectRequestHost from 'frontend/Components/WalletConnectRequestHost'
+import KeyringOneOrderHost from 'frontend/Components/KeyringOne/OrderHost'
+import KeyringOneLimitOrderScreen from 'frontend/Screen/KeyringOneLimitOrder'
 
 // Old screen, will remove after new screen is ready
 // import RestoreWalletScreen from 'frontend/Screen/RestoreWalletScreen'
@@ -88,14 +89,15 @@ const AppNavigator = ({ initialRouteName = NAME_SCREEN.welcome }) => {
         <Stack.Screen name={NAME_SCREEN.walletConnect} component={WalletConnectScreen} />
         <Stack.Screen name={NAME_SCREEN.sendHistory} component={SendReceivedHistory} initialParams={{ typeScreen: 'send' }} />
         <Stack.Screen name={NAME_SCREEN.receivedHistory} component={SendReceivedHistory} initialParams={{ typeScreen: 'received' }} />
+        <Stack.Screen name={NAME_SCREEN.keyringOneLimitOrder} component={KeyringOneLimitOrderScreen} />
         <Stack.Screen name={NAME_SCREEN.createAccount} component={AddAccountScreen} />
-        <Stack.Screen name={NAME_SCREEN.viewPrivateKey} component={ViewPrivateKeyScreen} />
         <Stack.Screen name={NAME_SCREEN.securityUpgrade} component={SecurityUpgradeScreen} />
         <Stack.Screen name={NAME_SCREEN.unlock} component={UnlockScreen} />
         <Stack.Screen name={NAME_SCREEN.tokenList} component={TokenListScreen} />
         <Stack.Screen name={NAME_SCREEN.tokenDetail} component={TokenDetailScreen} />
         <Stack.Screen name={NAME_SCREEN.aiSearch} component={AISearchScreen} options={{ animation: 'fade', gestureEnabled: false }} />
       </Stack.Navigator>
+      <KeyringOneOrderHost />
       <WalletConnectRequestHost />
     </NavigationContainer>
   )

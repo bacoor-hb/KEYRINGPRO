@@ -110,8 +110,10 @@ const styles = StyleSheet.create({
  * @param {boolean} [showAll] prepend an "All" row + show a multi-chain preview
  *        in the trigger when nothing is selected
  * @param {number} [maxPreview] icons shown in the "All" trigger preview
+ * @param {boolean} [previewFromData] the "All" preview shows the `data` rows (with their
+ *        icons) instead of the chains active in the app
  */
-const ChainSelectorDropdown = ({ data, selectedChainId, onSelectChain, showAll = false, maxPreview = 3, isUseHeader = false }) => {
+const ChainSelectorDropdown = ({ data, selectedChainId, onSelectChain, showAll = false, maxPreview = 3, isUseHeader = false, previewFromData = false }) => {
   const { activeEvmChainIdsRedux, blockchainListRedux } = useSelector((s) => s)
 
   const dataChain = useMemo(() => {
@@ -128,6 +130,14 @@ const ChainSelectorDropdown = ({ data, selectedChainId, onSelectChain, showAll =
     () => (showAll ? [{ chainId: ALL_CHAIN, name: I18n.t('Content.all'), icon: null }, ...dataChain] : dataChain),
     [showAll, dataChain]
   )
+  const preview = useMemo(() => {
+    if (!previewFromData) return null
+    const rows = dataChain.filter((d) => d?.chainId != null)
+    return {
+      chainIds: rows.map((d) => d.chainId),
+      icons: rows.reduce((acc, d) => ({ ...acc, [d.chainId]: d.icon }), {})
+    }
+  }, [previewFromData, dataChain])
   const selectedIcon = useMemo(
     () => dataChain.find((d) => d?.chainId?.toString() === selectedChainId?.toString())?.icon || null,
     [dataChain, selectedChainId]
@@ -191,7 +201,13 @@ const ChainSelectorDropdown = ({ data, selectedChainId, onSelectChain, showAll =
                   </View>
                 )
                 : showAll
-                  ? <ListChain maxShow={maxPreview} />
+                  ? (
+                    <ListChain
+                      maxShow={maxPreview}
+                      chainIdListCustom={preview?.chainIds}
+                      iconByChainId={preview?.icons}
+                    />
+                  )
                   : <View style={styles.triggerIcon} />}
               <MyIcon
                 uri={isVisible ? images.UIV2.icons.arrowRDownBlue : images.UIV2.icons.arrowRightBrand}

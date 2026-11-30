@@ -1,6 +1,6 @@
 // Token list v2 fetch service — EVM-only, per-account.
-// For each chain in SUPPORTED_CHAINS_BY_SERVICE_MORALIS (keyed by chainId, so
-// custom chains in that list are supported too) we fetch balances from Moralis,
+// For each chain Moralis serves (getMoralisChains — built-in map plus extra chains
+// from the admin setting; keyed by chainId, so custom chains are supported too) we fetch balances from Moralis,
 // then map prices/metadata from the Keyring API:
 //   - price = Keyring price first; if Keyring has the token but its price is
 //     missing/zero, fall back to Moralis `usd_price`
@@ -13,7 +13,8 @@ import AlchemyService from 'src/Services/Alchemy'
 import ReduxService from 'common/redux'
 import BaseAPI from 'controller/API/BaseAPI'
 import CoinGeckoAPI from 'controller/API/CoinGeckoAPI'
-import { SUPPORTED_CHAINS_BY_SERVICE_MORALIS, SUPPORTED_CHAINS_BY_SERVICE_ALCHEMY, MULTICALL3_CHAIN_IDS } from 'common/constants/chain'
+import { MULTICALL3_CHAIN_IDS } from 'common/constants/chain'
+import { getAlchemyChains, getMoralisChains } from 'common/balanceServiceChains'
 import { lowerCase, getChainInfo, getRpcUrlByChain } from 'common/function'
 import { erc20Abi, formatUnits, isAddress, zeroAddress } from 'viem'
 import ViemWeb3 from 'src/Web3/ViemWeb3'
@@ -223,9 +224,23 @@ const buildMetaKey = (chainId, contractAddress) => `${chainId}:${contractAddress
 // normalize* function, and no consumer ends up depending on a vendor's field
 // names.
 
+// Placeholder address Moralis gives the native row (same value as NULL_ADDRESS_OTHER
+// in constants/app, kept local so this service does not load that module).
+const MORALIS_NATIVE_ADDRESS = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+
+/**
+ * Moralis balance row → provider-neutral row.
+ * @param {object} row Moralis `/wallets/{address}/tokens` item
+ * @returns {object} neutral row
+ */
 const normalizeMoralisRow = (row) => {
-  const isNative = !!row?.native_token
   const addr = row?.token_address
+  // Moralis flags native with `native_token` and the 0xeee… placeholder address;
+  // either one is enough, so a row missing the flag is not priced as an ERC20.
+  const isNative = (
+    !!row?.native_token ||
+    lowerCase(addr) === MORALIS_NATIVE_ADDRESS
+  )
   return {
     contractAddress: isNative || !addr ? NATIVE : lowerCase(addr),
     isNative,
@@ -321,14 +336,17 @@ const buildSocials = (k) => ({
 // Fetch the Keyring token list used for price + metadata. All EVM chains now go
 // through the unified `keyrings/tokens/all/{chainId}` endpoint.
 // Returns { items, ok } — see fetchAllCustomApiTokens for what `ok: false` means.
+/**
+ * Keyring token list rows for the given addresses (always includes the chain's native row).
+ * @param {number} chainId
+ * @param {string[]} contractAddresses ERC20 addresses; empty = native only
+ * @returns {Promise<{ items: object[], ok: boolean }>}
+ */
 const fetchKeyringTokensWithStatus = async (chainId, contractAddresses) => {
-  if (contractAddresses.length === 0) {
-    // No ERC20 to price on this chain — the only entry still needed is the
-    // NATIVE one, and the API puts it on the first page. Paging the whole
-    // `isTop` list (3.6k tokens ≈ 19 requests per chain) to find one row is pure
-    // waste, so stop after that page.
-    return fetchAllCustomApiTokens(chainId, { isTop: true }, Infinity, 1)
-  }
+  // No ERC20 → ask by zero address: the API answers with this chain's native row
+  // only (the same convention the targeted refresh uses). The native row is not
+  // at a fixed position in any list, so it is never looked up by paging.
+  const lookupAddresses = contractAddresses.length > 0 ? contractAddresses : [zeroAddress]
   // More addresses than fit in one URL → split them and merge the answers.
   //
   // The old behaviour was to drop the filter entirely and download the chain's
@@ -337,8 +355,8 @@ const fetchKeyringTokensWithStatus = async (chainId, contractAddresses) => {
   // threshold routinely. Chunking asks only about the tokens actually held:
   // 2 requests / 1.3 MB / 0.6s for the same wallet.
   const chunks = []
-  for (let i = 0; i < contractAddresses.length; i += MAX_ADDRESSES_FOR_QUERY) {
-    chunks.push(contractAddresses.slice(i, i + MAX_ADDRESSES_FOR_QUERY))
+  for (let i = 0; i < lookupAddresses.length; i += MAX_ADDRESSES_FOR_QUERY) {
+    chunks.push(lookupAddresses.slice(i, i + MAX_ADDRESSES_FOR_QUERY))
   }
 
   const results = await Promise.all(
@@ -599,10 +617,14 @@ const buildTokensFromRows = async (chainId, address, sourceRows) => {
   // the numbers and flag the batch as degraded — commitChainTokens then leaves
   // already-known tokens where they are instead of burying them in the hidden
   // list (see the merge there).
-  const { items: keyringList, ok } = await fetchKeyringTokensWithStatus(
-    chainId,
-    [...contractAddresses, ...missingCustom.map((t) => t.contractAddress)]
-  )
+  const lookupAddresses = [...contractAddresses, ...missingCustom.map((t) => t.contractAddress)]
+  const { items: keyringList, ok } = await fetchKeyringTokensWithStatus(chainId, lookupAddresses)
+
+  // A native-only lookup asks by zero address, so its addressless row IS this
+  // chain's native — matched without the symbol check, which fails when the
+  // provider's symbol differs from the API's (e.g. MATIC vs pol).
+  const isNativeOnlyLookup = lookupAddresses.length === 0
+  const nativeOnlyKeyring = isNativeOnlyLookup ? keyringList.find((k) => !k?.address) : null
 
   // Deduped by metaKey: both indexers paginate, and a cursor that returns an
   // overlapping page would otherwise put the same token in the list twice —
@@ -611,7 +633,12 @@ const buildTokensFromRows = async (chainId, address, sourceRows) => {
   const seen = new Set()
   const keyringByMetaKey = {}
   neutralRows.forEach((nrow) => {
-    const keyring = findKeyringMatch(keyringList, nrow)
+    let keyring
+    if (nrow.isNative && nativeOnlyKeyring) {
+      keyring = nativeOnlyKeyring
+    } else {
+      keyring = findKeyringMatch(keyringList, nrow)
+    }
     // A custom token the indexer reports AT zero balance (Alchemy does return
     // zero rows) must survive the build too — same keep rule as the RPC paths.
     const keep = !nrow.isNative && !!snapshotByAddress[nrow.contractAddress]?.isCustom
@@ -963,9 +990,9 @@ export const resolveKeyringTokenPriceUSD = async (chainId, keyringToken) => {
   return price
 }
 
-// Fetch via Moralis (chains in SUPPORTED_CHAINS_BY_SERVICE_MORALIS).
+// Fetch via Moralis (chains in getMoralisChains()).
 const fetchChainTokensViaMoralis = async (chainId, address) => {
-  const moralisChain = SUPPORTED_CHAINS_BY_SERVICE_MORALIS[chainId]
+  const moralisChain = getMoralisChains()[chainId]
   if (!moralisChain) return []
 
   // Throws on any failure (see Services/Moralis) — propagated so the caller can
@@ -983,7 +1010,7 @@ const fetchChainTokensViaMoralis = async (chainId, address) => {
 // a chain Alchemy also indexes. Same contract as the Moralis path: throws so the
 // router can move on, never reports a failure as an empty wallet.
 const fetchChainTokensViaAlchemy = async (chainId, address) => {
-  const network = SUPPORTED_CHAINS_BY_SERVICE_ALCHEMY[chainId]
+  const network = getAlchemyChains()[chainId]
   if (!network) return []
 
   const rows = await AlchemyService.getTokenBalanceByWallet(address, network)
@@ -1365,8 +1392,8 @@ const fetchChainTokensViaSequentialRpc = async (chainId, address) => {
 // their tokens arrive — the list looks empty for a moment on a chain that is
 // actually one of the quickest to load.
 const isFastChain = (chainId) =>
-  !!SUPPORTED_CHAINS_BY_SERVICE_MORALIS[chainId] ||
-  !!SUPPORTED_CHAINS_BY_SERVICE_ALCHEMY[chainId] ||
+  !!getMoralisChains()[chainId] ||
+  !!getAlchemyChains()[chainId] ||
   MULTICALL3_CHAIN_IDS.has(Number(chainId))
 
 // The ordered balance sources for a chain — tried in turn until one answers.
@@ -1381,8 +1408,12 @@ const isFastChain = (chainId) =>
 // degrade to the native balance rather than probing thousands of contracts.
 const balanceSourcesFor = (chainId) => {
   const sources = []
-  if (SUPPORTED_CHAINS_BY_SERVICE_MORALIS[chainId]) sources.push(fetchChainTokensViaMoralis)
-  if (SUPPORTED_CHAINS_BY_SERVICE_ALCHEMY[chainId]) sources.push(fetchChainTokensViaAlchemy)
+  if (getMoralisChains()[chainId]) {
+    sources.push(fetchChainTokensViaMoralis)
+  }
+  if (getAlchemyChains()[chainId]) {
+    sources.push(fetchChainTokensViaAlchemy)
+  }
   sources.push(
     MULTICALL3_CHAIN_IDS.has(Number(chainId))
       ? fetchChainTokensViaMulticall
@@ -1803,8 +1834,8 @@ const refreshTokenBalances = async (address, chainId, contractAddresses) => {
   if (untaggedMetaKeys.length > 0) {
     const untaggedSet = new Set(untaggedMetaKeys)
     // A token collected above can still be gone from `tokens` (drained to 0 and
-    // not custom). An empty `addresses` array makes fetchKeyringTokens fall back
-    // to downloading the chain's whole first page, so skip the call entirely.
+    // not custom). An empty `addresses` array would turn into a native-only
+    // lookup, which says nothing about these tokens, so skip the call entirely.
     const untagged = tokens.filter((t) => untaggedSet.has(t.metaKey))
     try {
       const fresh = untagged.length > 0
@@ -1888,10 +1919,9 @@ const refreshTokenBalances = async (address, chainId, contractAddresses) => {
   // The chain's NATIVE row rides along on every chunked response (address ''),
   // so an ERC20 lookup re-prices native for free. But a NATIVE-ONLY refresh —
   // opening ETH's detail screen, or coming back from sending ETH — has no ERC20
-  // to ride on, and an empty address list would make fetchKeyringTokens fall
-  // back to downloading the chain's whole first page (50 rows) to find one.
+  // to ride on.
   //
-  // So native asks by ZERO ADDRESS instead: `addresses=0x000…0` returns exactly
+  // So native asks by ZERO ADDRESS: `addresses=0x000…0` returns exactly
   // the one native row (verified against keyrings/tokens/all/10 — `total: 1`).
   // That is the same native → zeroAddress mapping useGetTokenPrice already uses
   // for this endpoint, so it is the endpoint's own convention rather than a

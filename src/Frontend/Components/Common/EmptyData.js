@@ -3,7 +3,7 @@ import React, { useContext } from 'react'
 import { View, StyleSheet, Text } from 'react-native'
 import { width, height, Colors, DarkColors } from 'common/styles'
 import images from 'assets/Image'
-import LottieView from 'lottie-react-native'
+import { DotLottie } from '@lottiefiles/dotlottie-react-native'
 import I18n from 'assets/Lang'
 import { ImageRender } from './ImageRender'
 import { ThemeContext } from 'frontend/Contexts/ThemeContext'
@@ -14,7 +14,15 @@ const Emptydata = ({ label = I18n.t('Initial.noData'), stylesLottie, moreView, l
     <View style={[styles.fullView, style]}>
       {
         isLoading ? (
-          <LottieView style={[styles.imgLottie, stylesLottie]} source={images.keyringLoadingV2} autoPlay loop />
+          // DotLottie, not lottie-react-native: this file uses matte parents (`tp`),
+          // which lottie-ios ignores, so it masks the wrong layers.
+          <DotLottie
+            style={[styles.imgLottie, stylesLottie]}
+            source={images.keyringLoadingV2}
+            layout={{ fit: 'contain', align: [0.5, 0.5] }}
+            autoplay
+            loop
+          />
         ) : (
           image || <ImageRender uriDefault={images.keyringLogo2} uri={images.keyringLogo2} style={styles.imgEmpty} resizeMode='contain' />
         )

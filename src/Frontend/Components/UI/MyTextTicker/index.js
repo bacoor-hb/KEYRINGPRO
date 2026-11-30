@@ -9,12 +9,14 @@ import TextTicker from 'react-native-text-ticker'
  * @param {'default' | 'small' | 'subTitle' | 'title' | 'titleLarge'} variant - Text size variant
  * @param {boolean} isUseDecimal - Shrink font size by one design pixel for decimal rendering
  * @param {string} fontWeight - Font weight override
+ * @param {number} [fontSize] - override base size (design px), keeps lineHeight & fontFamily setup
  */
 const MyTextTicker = ({
   style = {},
   variant = 'default',
   isUseDecimal = false,
   fontWeight,
+  fontSize: fontSizeProp,
   ...props
 }) => {
   const getDefaultStyle = () => {
@@ -47,6 +49,10 @@ const MyTextTicker = ({
         style.lineHeight = fontSize(16.5 - downPixel) * 1.5
         style.fontFamily = getFontFamily(fontWeight || 400)
         break
+    }
+    if (fontSizeProp) {
+      style.fontSize = fontSize(fontSizeProp - downPixel)
+      style.lineHeight = fontSize(fontSizeProp - downPixel) * 1.5
     }
     return style
   }

@@ -6,10 +6,11 @@ import MyButton from 'frontend/Components/UI/MyButton'
 import NfcManager, { Ndef } from 'react-native-nfc-manager'
 import I18n from 'assets/Lang'
 import ExportToNFC from './Components/ExportToNFC'
-import { cloneData, makeRandomHash, sleep } from 'common/function'
+import { cloneData, lowerCase, makeRandomHash, sleep } from 'common/function'
 import ReduxService from 'common/redux'
 import { REDUX_KEY } from 'common/constants/redux'
-import { getPrivateKeyByAddress, removePrivateKeyByAddress } from 'common/wallet'
+import { getPrivateKeyByAddress, isPrivateKeyOfAddress, removePrivateKeyByAddress } from 'common/wallet'
+import { cardHoldsPayload, isCardPayloadForKey } from './verifyCardExport'
 import { NavigationActions } from 'src/navigation/NavigationService'
 import { NAME_SCREEN } from 'common/constants/navigation'
 import { Share, View } from 'react-native'
@@ -21,14 +22,21 @@ import HowDoUse from './Components/HowDoUse'
 import { ACCOUNT_TYPE } from 'common/constants/account'
 import { pixelByHeight, pixelByWidth } from 'common/styles'
 
-let randomHash = ''
 let isExportSuccess = false
+// `{ address, cardPassword }` of the card that was written and read back with
+// exactly the data written. The password-file step uses this card password, and
+// the key is removed from the device only after that step.
+let verifiedExport = null
+// True while an export is being prepared (key read, card data built and
+// checked), so a second tap on Next can't start another one.
+let isPreparingExport = false
 class ExportToNFCTagScreen extends BaseContainer {
   constructor (props) {
     super(props)
     this.page = Page
-    randomHash = ''
     isExportSuccess = false
+    verifiedExport = null
+    isPreparingExport = false
   }
 
   saveFileAnroid = async (fileName, fileContent) => {
@@ -86,17 +94,47 @@ class ExportToNFCTagScreen extends BaseContainer {
   }
 
   handleExportToNFC = async () => {
+    if (isPreparingExport) return
+    isPreparingExport = true
+    try {
+      await this.prepareAndWriteExport()
+    } finally {
+      isPreparingExport = false
+    }
+  }
+
+  prepareAndWriteExport = async () => {
     const activeAccount = ReduxService.getReduxDataByKey(REDUX_KEY.activeAccount)
     const { account } = activeAccount
     const address = account.address
     const privateKey = getPrivateKeyByAddress(address)
+    verifiedExport = null
 
-    randomHash = makeRandomHash()
-    const payload = {
-      data: privateKey,
-      address
+    // Nothing is written unless the card data holds this account's key and
+    // decrypts back to it (an empty key means the vault is locked or the key
+    // can't be read). The card password belongs to this attempt only.
+    let nfcData = ''
+    let cardPassword = ''
+    if (isPrivateKeyOfAddress(privateKey, address)) {
+      cardPassword = makeRandomHash()
+      const payload = {
+        data: privateKey,
+        address
+      }
+      nfcData = await this.nfcProxy.createExportDataNfc(payload, cardPassword)
     }
-    const nfcData = await this.nfcProxy.createExportDataNfc(payload, randomHash)
+    const isPayloadValid = await isCardPayloadForKey({
+      payload: nfcData,
+      address,
+      privateKey,
+      cardPassword,
+      decrypt: this.nfcProxy.decryptDataNfc
+    })
+    if (!isPayloadValid) {
+      await this.closeDrawer()
+      this.showAlert(I18n.t('GlobalError.somethingWrongErr'), '', { type: true })
+      return
+    }
 
     await this.closeDrawer()
     await sleep(600)
@@ -105,6 +143,15 @@ class ExportToNFCTagScreen extends BaseContainer {
       try {
         const bytes = Ndef.encodeMessage([Ndef.textRecord(nfcData)])
         await NfcManager.ndefHandler.writeNdefMessage(bytes)
+        // Read the card back while it is still connected. The flow goes on (and
+        // later removes the key from the device) only if it holds exactly the
+        // data written.
+        const writtenMessage = await NfcManager.ndefHandler.getNdefMessage()
+        if (!cardHoldsPayload(writtenMessage, nfcData)) {
+          this.nfcProxy.handleReadingError(I18n.t('v2.keyCard.somethingError'))
+          return
+        }
+        verifiedExport = { address, cardPassword }
         this.openDrawer({
           children: (
             <EnterPass _this={this} />
@@ -129,19 +176,25 @@ class ExportToNFCTagScreen extends BaseContainer {
   }
 
   handleSaveFilBackupPasscode = async (password) => {
+    const activeAccount = ReduxService.getReduxDataByKey(REDUX_KEY.activeAccount)
+    const { account, indexAccount } = activeAccount
+    const address = account.address
+    // Only the card verified for this account, with its own card password.
+    const exportedCard = verifiedExport
+    if (!exportedCard || lowerCase(exportedCard.address) !== lowerCase(address)) {
+      this.nfcProxy.handleReadingError(I18n.t('v2.keyCard.somethingError'))
+      return
+    }
     try {
       let isSaveFile = false
-      const activeAccount = ReduxService.getReduxDataByKey(REDUX_KEY.activeAccount)
       const accountListRedux = ReduxService.getReduxDataByKey(REDUX_KEY.accountListRedux)
-      const { account, indexAccount } = activeAccount
 
       const activeAccountTemp = cloneData(activeAccount)
       const accountListReduxTemp = cloneData(accountListRedux)
 
-      const address = account.address
       const fileName = (address.substring(0, 6)) + '-NFC-KeyCard-File-' + Date.now()
       const payload = {
-        data: randomHash,
+        data: exportedCard.cardPassword,
         address
       }
 
@@ -156,7 +209,7 @@ class ExportToNFCTagScreen extends BaseContainer {
         isExportSuccess = true
         activeAccountTemp.account.isFromKeyCard = true
         activeAccountTemp.account.accountType = ACCOUNT_TYPE.COLD
-        activeAccountTemp.account.passwordFile = randomHash
+        activeAccountTemp.account.passwordFile = exportedCard.cardPassword
         activeAccountTemp.account.passwordFileEncode = fileContent
         accountListReduxTemp[indexAccount] = activeAccountTemp.account
         ReduxService.setActiveAccount(activeAccountTemp.account)

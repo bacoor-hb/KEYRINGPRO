@@ -11,7 +11,7 @@ import { NavigationActions } from 'src/navigation/NavigationService'
 
 import { isValidEVMAddressFormat } from 'common/function'
 import CreatedAccountSummary from '../CreatedAccountSummary'
-import { useDefaultViewOnlyName } from '../useDefaultAccountName'
+import { useDefaultViewOnlyName, fetchAddressBookName } from '../useDefaultAccountName'
 import styles from './styles'
 
 import InputCustom from 'frontend/Components/UI/InputCustom'
@@ -75,9 +75,15 @@ const RegisterAccountModal = ({ onSubmit, onSuccess, onEditName, onCopyAddress }
   const onRegister = async () => {
     if (!isFilled || isLoading) return
     setIsLoading(true)
-    const evmAccount = await onSubmit?.(addressInput, accountName)
+    // Same as ImportAccountModal: prefer the on-chain alias over the default name.
+    // The name state is only updated on success — a duplicate address can be
+    // corrected and resubmitted, and must not keep the previous address' alias.
+    const bookName = await fetchAddressBookName(addressInput)
+    const finalName = (accountName === defaultAccountName && bookName) ? bookName : accountName
+    const evmAccount = await onSubmit?.(addressInput, finalName)
     setIsLoading(false)
     if (evmAccount) {
+      setAccountName(finalName)
       setAccount(evmAccount)
       setMode(MODE.SUCCESS)
       onSuccess?.()

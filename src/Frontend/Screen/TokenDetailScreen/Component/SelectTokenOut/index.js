@@ -408,7 +408,7 @@ const SelectTokenOut = ({ isExchange = false, handleSelectToken, handleBack, _th
 
         </ContainerAnchor>
 
-        <View style={{ height: PADDING_TOP_CONTAINER_DRAWER }} />
+        {ISIOS && <View style={{ height: PADDING_TOP_CONTAINER_DRAWER }} />}
 
         {
           loading && (

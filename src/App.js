@@ -18,10 +18,11 @@ import { initAutoLock } from 'common/autoLock'
 import { hasPassword as hasVaultPassword, isUnlocked } from 'common/secureVault'
 import { setDeepLinkHandler, stashPendingDeepLink } from 'common/deepLink'
 import { getConnectorV2, isWalletConnectPattern } from 'common/walletconnect'
+import { closeAllRootOverlays } from 'common/rootOverlay'
 import { isExportKeyFromNfc, migratePrivateKeyToSeparateSecureDataInSecureStorage, migrateAccountListToV2, resolveAccountType } from 'common/wallet'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { QueryClientProvider } from 'react-query'
-import { getDataFromSecureStorage, initSecureStorage } from 'common/storage/secureStorage'
+import { getDataFromSecureStorage, openSecureStorageWithRetry } from 'common/storage/secureStorage'
 import BootSplash from 'react-native-bootsplash'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AaveClient, AaveProvider } from '@aave/react'
@@ -30,6 +31,7 @@ import { Colors } from 'common/styles'
 import { queryClient } from 'common/queryClient'
 import { resolveDeviceLocale } from 'assets/Lang'
 import { maybeRequestUserLocation } from 'common/userLocation'
+import { checkPredictionGeoblock } from 'common/polymarketGeoblock'
 
 export const client = AaveClient.create()
 export default class KeyringWallet extends Component {
@@ -42,10 +44,11 @@ export default class KeyringWallet extends Component {
   }
 
   async componentDidMount () {
-    try {
-      // Re-use the secure storage instance if it's already initialized.
-      await initSecureStorage()
+    // Everything below reads wallet data, so boot waits here (splash still up)
+    // until the secure store is open; failed opens are retried quietly.
+    await openSecureStorageWithRetry()
 
+    try {
       // Pre-hydration: move any private keys out of the account list (into the
       // dedicated LIST_PRIVATE_KEY_BY_ADDRESS store) before it is loaded into
       // redux, so private keys never enter the redux store.
@@ -59,13 +62,19 @@ export default class KeyringWallet extends Component {
       // Fire-and-forget: never blocks or fails app start.
       maybeRequestUserLocation()
 
+      // Polymarket geoblock for the current IP — decides whether the prediction
+      // features are on. Started early because the call can be slow on some
+      // networks; retries up to 5 times. Fire-and-forget, kept in memory only.
+      checkPredictionGeoblock()
+
       // Must run BEFORE refeshBlockChainList (in startBackgroundServices) so
       // downstream code sees the migrated blockchainListRedux shape.
       this.migrateBlockchainListShape()
 
       // Reset iOS keychain on the first launch after a (re)install.
       // https://github.com/oblador/react-native-keychain/issues/135#issuecomment-1016797753
-      resetKeychainWhenAppFirstLaunch()
+      // Awaited: resolveInitScreen below reads the legacy passcode item.
+      await resetKeychainWhenAppFirstLaunch()
 
       this.startBackgroundServices()
 
@@ -292,6 +301,9 @@ export default class KeyringWallet extends Component {
     if (walletConnectUri.includes('wc?requestId')) {
       NavigationActions.navigate(NAME_SCREEN.walletConnect)
     } else if (isWalletConnectPattern(walletConnectUri)) {
+      // The scan screen and its connect drawer are drawn under the root overlays: close an
+      // open WalletConnect detail / KEYRING ONE order first, or they would cover the connect.
+      closeAllRootOverlays()
       NavigationActions.navigate('scanScreen', { walletConnectUriInit: walletConnectUri })
     }
   }

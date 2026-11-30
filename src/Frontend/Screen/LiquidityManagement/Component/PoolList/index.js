@@ -48,7 +48,9 @@ const statusColor = (status) => {
   return {}
 }
 
-const PoolList = ({ _this, isLoading, listLiquidityPool = [], listTokensDetail, dataListAddressCoinPoolChecked, arrayAddressDeleted = [], onRefresh, refreshing = false }) => {
+// onOpenDetail / footerLabel are optional overrides for the multisig list (MultisigPoolList);
+// the legacy screen passes neither and keeps its behavior.
+const PoolList = ({ _this, isLoading, listLiquidityPool = [], listTokensDetail, dataListAddressCoinPoolChecked, arrayAddressDeleted = [], onRefresh, refreshing = false, onOpenDetail, footerLabel = 'Uniswap V3' }) => {
   // Hidden state is derived here from arrayAddressDeleted (Redux) rather than baked
   // into the pool data, so Hide/Show toggles re-render instantly without re-running
   // the pool / token-detail network queries.
@@ -89,6 +91,14 @@ const PoolList = ({ _this, isLoading, listLiquidityPool = [], listTokensDetail, 
   })
 
   const onRealTime = (item) => {
+    // V4 positions (multisig flow) live on a separate NFT contract with their own tokenIds,
+    // so the legacy /pools link would open a different (V3) position. Uniswap's V4 route is
+    // /positions/v4/:chainName/:tokenId, where Ethereum's slug is 'ethereum', not 'mainnet'.
+    if (item?.protocol === 'v4') {
+      const chainName = Number(item.chainId) === 1 ? 'ethereum' : convertChainIdToUniswap(Number(item.chainId))
+      handleOpenUrl(`https://app.uniswap.org/positions/v4/${chainName}/${item.tokenId}`)
+      return
+    }
     let uri
     switch (item.type) {
       case typeLiquidityPool.pancakeswap:
@@ -233,12 +243,18 @@ const PoolList = ({ _this, isLoading, listLiquidityPool = [], listTokensDetail, 
       return data.isExist && data.address.toLowerCase() === owner
     })
     let isFeesCollected = !!item?.isCollected
+
     if (isAddressInCoinPool && isFeesCollected && BigNumber(item?.earning?.fiatProfitEarning).gte(0)) {
       isFeesCollected = false
     }
 
+    if (item?.protocol === 'v4' && isFeesCollected && BigNumber(item?.earning?.fiatProfitEarning).gte(0)) {
+      isFeesCollected = false
+    }
+
     const onPress = () => {
-      _this.handleOpenDetail(item, tokenInfo0, tokenInfo1, dataListAddressCoinPoolChecked)
+      const openDetail = onOpenDetail || _this.handleOpenDetail
+      openDetail(item, tokenInfo0, tokenInfo1, dataListAddressCoinPoolChecked)
     }
 
     return (
@@ -417,7 +433,7 @@ const PoolList = ({ _this, isLoading, listLiquidityPool = [], listTokensDetail, 
               ))}
             </View>
             <MyText variant='small' className='text-low' style={styles.footerNote}>
-              Uniswap V3
+              {footerLabel}
             </MyText>
           </View>
           <MyText variant='small' className='text-low' style={styles.footerNote}>

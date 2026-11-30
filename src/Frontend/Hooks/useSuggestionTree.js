@@ -3,7 +3,8 @@ import {
   isLocal,
   hasChildren,
   getBranchReply,
-  getUserText
+  getUserText,
+  getNodeSubagent
 } from 'frontend/Components/ChatAgent/InitSuggestions/suggestionTree'
 
 /**
@@ -24,9 +25,9 @@ import {
  * @param {object}   params
  * @param {(prompt: string, node: object) => void} params.onSendPrompt Called
  *   with a leaf's prompt text when the user reaches one.
- * @param {(userText: string, botText: string, path: string[]) => void} params.onLocalTurn
+ * @param {(userText: string, botText: string, path: string[], locale?: string, subagent?: string) => void} params.onLocalTurn
  *   Called with the two messages a branch tap appends, plus the tree path whose
- *   options the reply should carry.
+ *   options the reply should carry and the subagent the branch belongs to.
  * @param {() => void} [params.onDrill] Called on any branch tap — used to retire
  *   the floating root pills once the tree has moved into the thread.
  * @returns {{ select: (node: object, path?: string[]) => void }}
@@ -65,7 +66,10 @@ export default function useSuggestionTree ({ onSendPrompt, onLocalTurn, onDrill 
         getUserText(node, locale),
         getBranchReply(node, locale),
         hasChildren(node) ? [...path, node.key] : undefined,
-        locale
+        locale,
+        // The subagent this branch belongs to (e.g. 'prediction'), so the local
+        // turn is hidden while the admin has that subagent switched off.
+        getNodeSubagent(node, path)
       )
       return
     }

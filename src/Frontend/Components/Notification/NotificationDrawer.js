@@ -29,12 +29,17 @@ const TEXT_MEDIUM = Colors.TEXT_MEDIUM
 const TEXT_LOW = Colors.TEXT_LOW
 const BORDER_COLOR = Colors.BG_BOX_SMALL
 
+/**
+ * Day of a notification as MM/DD/YYYY (local time); also used as the day-group key.
+ * @param {string} dateStr
+ * @returns {string}
+ */
 function formatDate (dateStr) {
   const d = new Date(dateStr)
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
-  return `${y}/${m}/${day}`
+  return `${m}/${day}/${y}`
 }
 
 function NotiTitleRow ({ title, showArrow, isExpanded, onPress }) {

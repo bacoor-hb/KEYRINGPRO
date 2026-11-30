@@ -14,7 +14,9 @@ import { FileSystem, AndroidScoped } from 'react-native-file-access'
 import { getPrivateKeyByAddress } from 'common/wallet'
 import RightHeader from './components/RightHeader'
 import { NAME_SCREEN } from 'common/constants/navigation'
-import { createBackupV2 } from 'common/backup'
+import { createBackupV2, parseBackupV2 } from 'common/backup'
+import { BACKUP_TIME_FORMAT, toBackupHistoryEntry } from 'common/backupHistory'
+import { isBackupComplete } from './backupChecks'
 import moment from 'moment'
 import { getDataFromAsyncStorage, storeDataToAsyncStorage } from 'common/storage/asyncStorage'
 import { KEYSTORE } from 'common/constants/redux'
@@ -24,7 +26,6 @@ class BackUpWalletScreen extends BaseContainer {
     super(props)
     this.page = Page
     this.state = {
-      isShowPassword: false,
       newPassword: '',
       confirmPassword: '',
       isPassNotMatch: false,
@@ -39,14 +40,15 @@ class BackUpWalletScreen extends BaseContainer {
 
   getListBackupFiles = async () => {
     const data = await getDataFromAsyncStorage(KEYSTORE.HISTORY_BACKUP, null)
-    if (data) {
-      this.setState({ listBackupFiles: data })
+    if (Array.isArray(data)) {
+      this.setState({ listBackupFiles: data.map(toBackupHistoryEntry) })
     }
   }
 
   setListBackupFiles = (data) => {
     if (data) {
-      const arrData = [data, ...(this.state.listBackupFiles || [])]
+      // Only the file name, path and time are kept (see toBackupHistoryEntry).
+      const arrData = [toBackupHistoryEntry(data), ...(this.state.listBackupFiles || [])]
       this.setState({ listBackupFiles: arrData })
       storeDataToAsyncStorage(KEYSTORE.HISTORY_BACKUP, arrData)
     }
@@ -56,8 +58,7 @@ class BackUpWalletScreen extends BaseContainer {
     try {
       const dataFileBackup = {
         fileName,
-        fileContent,
-        time: moment(new Date()).format('HH:mm YYYY-MM-DD')
+        time: moment().format(BACKUP_TIME_FORMAT)
       }
 
       const { uri } = await pickDirectory({
@@ -68,8 +69,7 @@ class BackUpWalletScreen extends BaseContainer {
       dataFileBackup.filePath = contentPath
 
       FileSystem.writeFile(contentPath, fileContent, 'utf8')
-        .then((result) => {
-          dataFileBackup.result = result
+        .then(() => {
           this.setListBackupFiles(dataFileBackup)
           this.showAlert(null, '', { callback: this.onBackRoute })
         }).catch(_err => {
@@ -89,9 +89,8 @@ class BackUpWalletScreen extends BaseContainer {
     try {
       const dataFileBackup = {
         fileName,
-        fileContent,
         filePath,
-        time: moment(new Date()).format('HH:mm YYYY-MM-DD')
+        time: moment().format(BACKUP_TIME_FORMAT)
       }
 
       // write the file
@@ -102,7 +101,6 @@ class BackUpWalletScreen extends BaseContainer {
               url: filePath,
               title: fileName
             })
-            dataFileBackup.result = result
 
             if (result && result.action === Share.sharedAction) {
               this.setListBackupFiles(dataFileBackup)
@@ -110,6 +108,10 @@ class BackUpWalletScreen extends BaseContainer {
             }
           } catch (error) {
             this.showAlert(null, '', { type: true })
+          } finally {
+            // The share sheet has handed the file over (or was dismissed): remove
+            // the temporary copy of the encrypted backup.
+            RNFS.unlink(filePath).catch(() => {})
           }
         })
         .catch((_err) => {
@@ -131,9 +133,8 @@ class BackUpWalletScreen extends BaseContainer {
   saveFileMac = async (fileName, fileContent, filePath) => {
     const dataFileBackup = {
       fileName,
-      fileContent,
       filePath,
-      time: moment(new Date()).format('HH:mm YYYY-MM-DD')
+      time: moment().format(BACKUP_TIME_FORMAT)
     }
 
     try {
@@ -148,13 +149,15 @@ class BackUpWalletScreen extends BaseContainer {
 
       // The user picked the destination, so report where it actually landed.
       dataFileBackup.filePath = savedFile?.uri || filePath
-      dataFileBackup.result = savedFile
       this.setListBackupFiles(dataFileBackup)
       this.showAlert(null, '', { callback: this.onBackRoute })
     } catch (err) {
       // Dismissing the save dialog is not an error — leave the screen as it is.
       if (isErrorWithCode(err) && err.code === errorCodes.OPERATION_CANCELED) return
       this.showAlert(null, '', { type: true })
+    } finally {
+      // The save dialog copied the file (copy: true): remove the temporary copy.
+      RNFS.unlink(filePath).catch(() => {})
     }
   }
 
@@ -166,22 +169,33 @@ class BackUpWalletScreen extends BaseContainer {
       const { confirmPassword } = this.state
       const fileName = 'keyring-backup-file-' + Date.now()
 
+      const accounts = (accountListRedux || []).map(account => ({
+        ...account,
+        privateKey: getPrivateKeyByAddress(account.address)
+      }))
+      // The backup copies the wallet as it is: an account whose key can't be
+      // read goes in with an empty key, and the other accounts are still saved.
+
       const walletData = {
-        accounts: (accountListRedux || []).map(account => ({
-          ...account,
-          privateKey: getPrivateKeyByAddress(account.address)
-        })),
+        accounts,
         // User's active EVM chains + per-account token list, so a restore brings
         // back the same chain selection and tokens without waiting for a refetch.
         activeEvmChainIds: activeEvmChainIdsRedux || [],
         accountTokenList: accountTokenListRedux || {}
       }
 
-      // Only the encryption step is slow (PBKDF2 ~900k iterations). The save
-      // step that follows shows its own native UI (Share sheet / directory
-      // picker), so loading is cleared right after encryption.
+      // Encrypting and the check below are the slow steps (PBKDF2 ~900k
+      // iterations each). The save step that follows shows its own native UI
+      // (Share sheet / directory picker), so loading is cleared before it.
       const fileContent = await createBackupV2({ password: confirmPassword, walletData })
+      // Decrypt the new file with the same password and compare it with the
+      // accounts before it is offered for saving.
+      const isComplete = await isBackupComplete({ content: fileContent, password: confirmPassword, accounts, parse: parseBackupV2 })
       this.setState({ isCreatingBackup: false })
+      if (!isComplete) {
+        this.showAlert(I18n.t('v2.file.cantCreateBackup'), '', { type: true })
+        return
+      }
 
       const filePath = `${RNFS.TemporaryDirectoryPath}/${fileName}.txt`
       if (ISMAC) {
@@ -204,10 +218,6 @@ class BackUpWalletScreen extends BaseContainer {
     } else {
       NavigationActions.reset(NAME_SCREEN.home)
     }
-  }
-
-  onChangeCheckbox = () => {
-    this.setState({ isShowPassword: !this.state.isShowPassword })
   }
 
   onChangeText = (name) => (value) => {

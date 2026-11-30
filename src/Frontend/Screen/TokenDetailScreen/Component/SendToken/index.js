@@ -6,7 +6,6 @@ import { View, Text, TextInput, TouchableOpacity, Keyboard, Platform } from 'rea
 // auto-scroll below).
 import { ScrollView } from 'react-native-gesture-handler'
 import { useSelector } from 'react-redux'
-import { useQuery } from 'react-query'
 import BigNumber from 'bignumber.js'
 import Clipboard from '@react-native-clipboard/clipboard'
 
@@ -27,7 +26,8 @@ import AddressBookManager from '../AddressBookManager'
 import TxStepIcon from 'frontend/Components/UI/TxStepIcon'
 import useGetTokenPrice from 'frontend/Hooks/useGetTokenPrice'
 import useAddressBook from 'frontend/Hooks/useAddressBook'
-import useGetTokensLatestTransactions from 'frontend/Hooks/useGetTokensLatestTransactions'
+import useGetTokensLatestTransactions, { getSentHistoryQueryKey } from 'frontend/Hooks/useGetTokensLatestTransactions'
+import useRecipientCodeType from 'frontend/Hooks/useRecipientCodeType'
 import useCheckMaliciousAddress from 'frontend/Hooks/useCheckMaliciousAddress'
 import { zeroAddress } from 'viem'
 
@@ -40,8 +40,6 @@ import {
   formatNumberBro,
   inpreciseRound,
   isObject,
-  getAddressCode,
-  isEip7702DelegatedCode,
   isValidEVMAddressFormat as isValidAddress,
   lowerCase
 } from 'common/function'
@@ -193,11 +191,14 @@ const HintRow = ({ icon, className, color, text }) => (
 
 // Recipient-status row in the reserved area below the address field: an 18px icon
 // (or loading dots) + a 13px message, with an optional footer (e.g. GoPlus credit).
-const StatusRow = ({ icon, loading, color, className, text, footer }) => (
+// `iconSpace` keeps an empty icon slot so the text lines up with the row above.
+const StatusRow = ({ icon, loading, iconSpace, color, className, text, footer }) => (
   <View style={styles.statusRow}>
     {loading
       ? <View style={styles.statusIcon}><MyDotsLoading source={images.threeDotsWhiteLoading} /></View>
-      : (icon ? <MyIcon uri={icon} variant='small' resizeMode='contain' /> : null)}
+      : (icon
+        ? <MyIcon uri={icon} variant='small' resizeMode='contain' />
+        : (iconSpace ? <View style={styles.statusIcon} /> : null))}
     <View style={styles.statusTextCol}>
       <MyText variant='small' className={className} style={color ? { color } : undefined}>{text}</MyText>
       {footer}
@@ -428,17 +429,8 @@ const SendToken = ({ _this }) => {
     [accountListRedux, txtAddress]
   )
 
-  // Is the recipient a contract? (extra on-chain getCode call, cached per address+chain).
-  // An EOA that delegated via EIP-7702 also carries code, but it is still an EOA, so it
-  // falls through to the normal EOA path below (history / malicious checks).
-  const { data: isContractAddr, isLoading: isLoadingContract } = useQuery(
-    ['isRecipientContract', txtAddress, chainId],
-    async () => {
-      const code = await getAddressCode(chainId, txtAddress)
-      return code !== '0x' && !isEip7702DelegatedCode(code)
-    },
-    { enabled: !isOwnAccount && isValidAddress(txtAddress) && !!chainId }
-  )
+  // Contract / EIP-7702 classification of the recipient on this chain (see the hook).
+  const { isContract: isContractAddr, is7702: isRecipient7702, isLoading: isLoadingContract } = useRecipientCodeType(txtAddress, chainId, { isOwnAccount })
 
   // "Sent before" history status. Moralis is keyed by numeric chainId (NOT chainType),
   // so we must pass chainId here. isContractAddr suppresses the history status for contracts.
@@ -945,7 +937,17 @@ const SendToken = ({ _this }) => {
       return
     }
     setStep(nextStep)
-    if (nextStep === STEP_SEND.sent) setHash(data)
+    if (nextStep === STEP_SEND.sent) {
+      setHash(data)
+      // The recipient's sent-count is cached for the whole session (staleTime: Infinity)
+      // and the history indexers lag behind a fresh tx, so record this send in the cache
+      // directly: the next time this address is entered it shows "sent before". Done on
+      // broadcast, not on receipt, because closing the drawer stops the receipt tracking.
+      queryClient.setQueryData(
+        getSentHistoryQueryKey(userAddress, txtAddress, chainId),
+        (count) => (typeof count === 'number' ? count + 1 : 1)
+      )
+    }
     // Broadcast went out (got a hash) → remember the address-book recipient.
     if (nextStep === STEP_SEND.sent || nextStep === STEP_SEND.success) saveAddressBookHistory()
     if (nextStep === STEP_SEND.success) {
@@ -1003,7 +1005,7 @@ const SendToken = ({ _this }) => {
   // Priority: invalid → own account → loading → suspicious → contract → sent before → first time.
   // Own-account is a local check (no network), so it's shown immediately instead of
   // waiting behind the loading state for the on-chain checks to resolve.
-  const renderAddressStatus = () => {
+  const renderMainAddressStatus = () => {
     if (isAddressErr) {
       return <StatusRow className='text-red' text={I18n.t('Content.invalidAddr')} />
     }
@@ -1039,6 +1041,20 @@ const SendToken = ({ _this }) => {
       return <StatusRow icon={images.UIV2.icons.informationWhite} className='text-white' text={I18n.t('v2.sendToken.firstTransfer')} />
     }
     return null
+  }
+
+  // A 7702-delegated recipient gets an extra note under the main status, in every case
+  // except a suspicious address (that warning is shown on its own).
+  const renderAddressStatus = () => {
+    const mainStatus = renderMainAddressStatus()
+    const show7702 = isRecipient7702 && !isAddressErr && !isCheckingRecipient && !isMaliciousAddress
+    if (!show7702) return mainStatus
+    return (
+      <View>
+        {mainStatus}
+        <StatusRow iconSpace className='text-medium' text={I18n.t('v2.sendToken.recipientIs7702')} />
+      </View>
+    )
   }
 
   const isSubmitting = tableView === 'submit'

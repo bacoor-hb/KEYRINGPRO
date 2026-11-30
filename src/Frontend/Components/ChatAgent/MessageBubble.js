@@ -16,6 +16,14 @@ import ApproveTokenForm from './ApproveTokenForm'
 import SwapTokenForm from './SwapTokenForm'
 import SupplyUsdcForm from './SupplyUsdcForm'
 import LendingMarketList from './LendingMarketList'
+import PredictionMarketList from './PredictionMarketList'
+import PredictionMarketDetail from './PredictionMarketDetail'
+import PredictionPortfolio from './PredictionPortfolio'
+import PredictionActivity from './PredictionActivity'
+import PredictionSetupCard from './PredictionSetupCard'
+import PredictionDepositCard from './PredictionDepositCard'
+import PredictionTradeCard from './PredictionTradeCard'
+import PredictionWithdrawCard from './PredictionWithdrawCard'
 import WalletNftList from './WalletNftList'
 import InitSuggestions from './InitSuggestions'
 import { getOptionsAt } from './InitSuggestions/suggestionTree'
@@ -191,6 +199,35 @@ const UIWidget = ({ action, onSend, onResult, onStatusChange, onCopyHash, onPers
     // component's own notes.
     case 'LendingMarketList':
       return <LendingMarketList props={action.props} onSend={onSend} language={language} />
+    // Prediction markets (Polymarket), read-only. Each card's button submits a
+    // prompt carrying a "(prediction: <slug>)" hint, so the next turn opens
+    // exactly the event the user tapped.
+    case 'PredictionMarketList':
+      return <PredictionMarketList props={action.props} onSend={onSend} screenRef={screenRef} language={language} />
+    // Detail and portfolio also open the trade drawer (Buy on an outcome, Sell
+    // on a position), hosted by the screen through screenRef.
+    case 'PredictionMarketDetail':
+      return <PredictionMarketDetail props={action.props} onSend={onSend} screenRef={screenRef} language={language} />
+    case 'PredictionPortfolio':
+      return <PredictionPortfolio props={action.props} onSend={onSend} screenRef={screenRef} language={language} />
+    case 'PredictionActivity':
+      return <PredictionActivity props={action.props} language={language} />
+    // Polymarket account setup and deposit. Both act on the device: the setup
+    // card runs the gasless setup with one signing pass (one keycard tap), the
+    // deposit card sends a stablecoin transfer through WalletActionForm. They
+    // get the tx plumbing (persisted state, keycard scan via screenRef) plus
+    // onSend for their follow-up pill ("deposit funds", "my balance").
+    case 'PredictionSetupCard':
+      return <PredictionSetupCard props={action.props} onSend={onSend} {...txProps} language={language} />
+    case 'PredictionDepositCard':
+      return <PredictionDepositCard props={action.props} onSend={onSend} {...txProps} language={language} />
+    // An order prepared in chat: opens the trade drawer, where it is priced live and signed.
+    case 'PredictionTradeCard':
+      return <PredictionTradeCard props={action.props} onSend={onSend} screenRef={screenRef} language={language} />
+    // Withdraw cash to the user's own wallet: opens the withdraw drawer, then
+    // follows the bridge. Persists the sent withdrawal so it is never re-offered.
+    case 'PredictionWithdrawCard':
+      return <PredictionWithdrawCard props={action.props} onSend={onSend} {...txProps} language={language} />
     default:
       return null
   }

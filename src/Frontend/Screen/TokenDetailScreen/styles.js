@@ -126,7 +126,7 @@ const createStyles = () => {
     // Reserved height for the timeframe change row so the chart underneath
     // keeps its position even before the async change data has loaded.
     changeRowSlot: {
-      height: pixelByHeight(22),
+      minHeight: fontSize(16.5) * 1.5, //  1.5 is the lineHeight - fix case change font size in device systems
       marginBottom: pixelByHeight(16)
     },
     changeRow: {
@@ -232,12 +232,11 @@ const createStyles = () => {
       backgroundColor: '#1D1E24',
       borderRadius: pixelByWidth(24),
       paddingLeft: pixelByWidth(4),
-      paddingVertical: pixelByWidth(3),
       paddingRight: pixelByWidth(6),
       gap: pixelByWidth(6),
       borderWidth: pixelByWidth(1),
       borderColor: Colors.BG_BOX_SMALL,
-      height: pixelByHeight(28)
+      minHeight: pixelByHeight(28)
     },
     chipIcon: {
       width: sizeImageSquare(16),
@@ -246,8 +245,8 @@ const createStyles = () => {
     },
 
     websiteText: {
-      color: Colors.BRAND,
-      maxWidth: pixelByWidth(220)
+      maxWidth: pixelByWidth(220),
+      color: Colors.BRAND
     },
 
     // Divider under the Information chips (separates from "Token operation").

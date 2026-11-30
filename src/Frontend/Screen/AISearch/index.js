@@ -77,6 +77,8 @@ const mapStateToProps = (state) => ({
   accountListRedux: state.accountListRedux,
   activeAccount: state.activeAccount,
   aiSearchHistoryRedux: state.aiSearchHistoryRedux,
+  // Remote subagent flags — AISearch hides the messages of a subagent switched off.
+  aiAgentConfig: state.settingsRedux?.others?.keyring_AI_AGENT_CONFIG,
   userLocationRedux: state.userLocationRedux
 })
 

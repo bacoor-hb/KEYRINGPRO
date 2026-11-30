@@ -140,6 +140,7 @@ export default function ConfirmAddLiquidityTx ({ props, onResult, onStatusChange
       // read for the payment is handed back to the send — a keycard user taps the
       // card once for the whole action instead of twice.
       onKey: lendKey,
+      language,
       path: X402_PATH.addPool,
       query: {
         action: props?.action,
@@ -176,7 +177,7 @@ export default function ConfirmAddLiquidityTx ({ props, onResult, onStatusChange
         })
       })
     })
-  }, [props?.action, unsignedTx.chainId, chainId, unsignedTx.from, unsignedTx.to, summary?.nativeIn, pool?.token0?.address, pool?.token1?.address, markX402Paid])
+  }, [props?.action, unsignedTx.chainId, chainId, unsignedTx.from, unsignedTx.to, summary?.nativeIn, pool?.token0?.address, pool?.token1?.address, markX402Paid, language])
 
   // The quote went stale and an attempt has already failed against it — the
   // widget is spent and the user has to ask the agent again. Restored from the

@@ -6,6 +6,9 @@ import {
   readPaymentError
 } from 'keyring-agent-core'
 import Config from 'react-native-config'
+import I18n, { resolveLocale } from 'assets/Lang'
+
+const tt = (key, locale, opts) => I18n.t(`chatAgent.${key}`, { ...(opts || {}), locale: resolveLocale(locale) })
 
 // One endpoint per wallet action — each is priced and authorized separately by
 // the backend. A form without an entry here skips the gate entirely.
@@ -33,7 +36,11 @@ export const X402_PATH = {
   // sequence (approve + swap) as ONE authorization and one charge, because that
   // is one action to the user (see SwapTokenForm).
   swapToken: { path: '/api/swap-token', method: 'GET' },
-  buyToken: { path: '/api/buy-token', method: 'GET' }
+  buyToken: { path: '/api/buy-token', method: 'GET' },
+  // A prediction-market order (Polymarket). BUY and SELL share ONE route — both
+  // are one market order on one outcome, the side rides in the query — and one
+  // charge per order (see TradeDrawerContent).
+  tradePrediction: { path: '/api/trade-prediction', method: 'GET' }
 }
 
 // Accept both entry shapes so existing string entries keep working.
@@ -165,8 +172,12 @@ const errorOf = (res, url) => {
  *                                   key never lands in this module. Not called on a
  *                                   free route or a cancelled payment, since no key
  *                                   was read.
+ * @param {string}   [language]      Chat language, so the gate's own error strings
+ *                                   (declined / rejected payment) reach the user in
+ *                                   their language. Server-supplied messages are
+ *                                   passed through as-is.
  */
-export async function runX402Gate ({ path, query, walletAddress, requestSignature, verify, onPaid, onKey }) {
+export async function runX402Gate ({ path, query, walletAddress, requestSignature, verify, onPaid, onKey, language }) {
   const { path: endpointPath, method } = normalizeEndpoint(path)
   const isPost = method !== 'GET'
   const params = query || {}
@@ -205,7 +216,7 @@ export async function runX402Gate ({ path, query, walletAddress, requestSignatur
   // echoing the request's `from`) instead of its treasury address.
   if (String(challenge.requirements?.payTo || '').toLowerCase() === String(walletAddress).toLowerCase()) {
     if (__DEV__) console.log('[x402] payTo === payer — server is not sending a treasury address', challenge.requirements)
-    return 'Payment cannot be processed: the server asked this wallet to pay itself.'
+    return tt('x402PaySelf', language)
   }
 
   // `displayFromChallenge` reads the payment token's symbol()/decimals() on-chain
@@ -236,7 +247,7 @@ export async function runX402Gate ({ path, query, walletAddress, requestSignatur
   if (approval && typeof approval === 'object' && approval.error) return approval.error
   const signature = typeof approval === 'string' ? approval : null
   // Cancelled the payment sheet — stop before anything is signed or broadcast.
-  if (!signature) return 'Payment declined'
+  if (!signature) return tt('x402PaymentDeclined', language)
 
   // Same method, same URL, same body — only the payment header is added.
   const header = encodeSignedHeader(challenge, signature)
@@ -277,5 +288,5 @@ export async function runX402Gate ({ path, query, walletAddress, requestSignatur
       signature
     })
   }
-  return reason ? `x402 payment rejected: ${reason}` : errorOf(paid, url)
+  return reason ? tt('x402PaymentRejected', language, { reason }) : errorOf(paid, url)
 }

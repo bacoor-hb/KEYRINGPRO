@@ -537,9 +537,9 @@ export default function useSwapFlow ({
       })
       onResult?.({ success: true, txHash: sHash })
     } catch (err) {
-      // formatWeb3Error, never err.message: a viem error's message carries the
-      // RPC URL (API key and all) plus the signed request body, and this string
-      // is both rendered and persisted into the chat history.
+      // formatWeb3Error, not err.message: the raw library message carries
+      // request metadata, while this string is rendered and persisted into the
+      // chat history, so it should be the short reason only.
       fail(formatWeb3Error(err, tr('txFailed', language)))
     } finally {
       // Drop the borrowed key as soon as this run is over, success or failure. It

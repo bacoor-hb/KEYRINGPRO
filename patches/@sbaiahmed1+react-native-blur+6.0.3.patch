@@ -1,0 +1,45 @@
+diff --git a/node_modules/@sbaiahmed1/react-native-blur/ios/Views/VariableBlurView.swift b/node_modules/@sbaiahmed1/react-native-blur/ios/Views/VariableBlurView.swift
+index 5607a76..fa6a342 100644
+--- a/node_modules/@sbaiahmed1/react-native-blur/ios/Views/VariableBlurView.swift
++++ b/node_modules/@sbaiahmed1/react-native-blur/ios/Views/VariableBlurView.swift
+@@ -177,15 +177,17 @@ open class VariableBlurView: UIVisualEffectView {
+     }
+   }
+ 
++  /// Smoothstep S-curve: 0 → 1 with zero slope at both ends.
++  private func smoothstep(_ t: CGFloat) -> CGFloat {
++    return t * t * (3 - 2 * t)
++  }
++
+   /// Edge-direction mask: a fully-opaque plateau grows from the blurred edge
+   /// (startOffset semantics shared with the Android and Web backends; before
+   /// 6.0 iOS grew the fully-clear zone from the clear edge instead), and the
+-  /// fade zone applies an ease-in cubic to the mask alpha. The mask scales the
+-  /// blur *radius*, and even a small radius fraction already smears text, so a
+-  /// linear radius ramp reads as "everything blurred" the moment the fade
+-  /// starts. The cubic keeps the radius near zero through the first part of
+-  /// the fade — matching the readable window of Android's eased *opacity*
+-  /// mask — then rises into the plateau.
++  /// fade zone applies a smoothstep (3t² − 2t³) to the mask alpha — the same
++  /// S-curve as Core Image's smoothLinearGradient used before 6.0, drawn with
++  /// CGGradient so no CIContext (Metal shader cache) is created.
+   private func makeEdgeGradientImage(
+     width: CGFloat = 100,
+     height: CGFloat = 100,
+@@ -207,14 +209,14 @@ open class VariableBlurView: UIVisualEffectView {
+       for k in 0...steps {
+         let t = CGFloat(k) / CGFloat(steps)
+         locations.append(offset + fade * t)
+-        alphas.append(pow(1 - t, 3))
++        alphas.append(smoothstep(1 - t))
+       }
+     } else {
+       // Clear at the bottom edge, easing up into the plateau at the top.
+       for k in 0...steps {
+         let t = CGFloat(k) / CGFloat(steps)
+         locations.append(fade * t)
+-        alphas.append(pow(t, 3))
++        alphas.append(smoothstep(t))
+       }
+       locations.append(1)
+       alphas.append(1)

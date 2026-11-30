@@ -141,8 +141,6 @@ export const REQUEST_TYPE = {
   DELETE: 'DELETE'
 }
 
-export const DEFAULT_PASSWORD_NFC = [Number(Keys.secureFor('PASSWORD_NFC_ONE')), Number(Keys.secureFor('PASSWORD_NFC_TWO')), Number(Keys.secureFor('PASSWORD_NFC_THREE')), Number(Keys.secureFor('PASSWORD_NFC_FOUR'))]
-
 export const DEFAULT_WC_APP_METADATA = {
   name: 'KEYRING PRO',
   description: 'KEYRING PRO is a multichain wallet designed for secure storage of Bitcoin, Ethereum, Solana, ERC-20 tokens, NFTs, and other assets across diverse blockchain networks.',
@@ -153,7 +151,7 @@ export const DEFAULT_WC_APP_METADATA = {
   }
 }
 
-export const APP_VERSION = '6.3.0'
+export const APP_VERSION = '6.4.0'
 
 export const IconType = {
   // AntDesign: require('react-native-vector-icons/AntDesign').default,
@@ -220,6 +218,14 @@ export const REVIEW_URL_STATUS = {
   NOT_OFFICIAL: 2,
   SERVER_NOT_REVIEW_YET: 3
 }
+
+// Setting key: per-site WalletConnect descriptions, keyed by site URL then app locale:
+// { "https://coinpool.app": { "en": "...", "jp": "..." } } (see Services/WalletConnectAssess).
+export const WC_SITE_DESCRIPTION_SETTING_KEY = 'keyring_WC_SITE_DESCRIPTION'
+
+// Setting keys read only on demand (BaseAPI.getApiSettingByKey). Dropped from settingsRedux
+// so large values aren't persisted with the app settings.
+export const ON_DEMAND_SETTING_KEYS = [WC_SITE_DESCRIPTION_SETTING_KEY]
 
 export const NFT_TYPE_MAP = {
   CREATE_NFT: 'CREATE_NFT',

@@ -73,6 +73,7 @@ ios/.xcode.env.local
 # Local MCP config (contains Figma API token — never commit)
 .mcp.json
 src/Assets/Lang/TranslationsALL.csv
+src/Assets/Lang/Translations*_MISSING.csv
 
 # Secrets — provide your own from the *.example templates, never commit
 .env

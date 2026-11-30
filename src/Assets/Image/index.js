@@ -86,13 +86,16 @@ const images = {
   error: require('./Icon/error.png'),
   success: require('./Icon/success.png'),
   warningSign: require('./Icon/warningSign.png'),
-  copyAccountIcon: require('./Icon/copyAccountIcon.png'),
   informationRoundIconDarkmode: require('./Icon/informationIcon.png'),
   informationRoundIconLightmode: require('./Icon/informationIconLightmode.png'),
   ethereum: require('./Icon/ethereum.png'),
   icChecked: require('./IconKeyRing/icChecked.png'),
   icChecked2: require('./IconKeyRing/icChecked2.png'),
   tokenIcon: require('./Icon/tokenIcon.png'),
+  // Polymarket account setup: the drawer's title, then its create-wallet and enable-trading steps.
+  predictionSetup: require('./Icon/set_up.png'),
+  predictionSetupCreate: require('./Icon/create.png'),
+  predictionSetupEnable: require('./Icon/enable.png'),
   iconGoPlus: require('./Icon/iconGoPlus.png'),
 
   walletConnectIcon: require('./Icon/walletConnectPNG.png'),
@@ -174,6 +177,7 @@ const images = {
       account: {
         viewOnlyAccount: require('./UIV2/Icon/viewOnlyAccount.png')
       },
+      revert: require('./UIV2/Icon/revert.png'),
       swapAndSend: require('./UIV2/Icon/swapAndSend.png'),
       approve: require('./UIV2/Icon/approve.png'),
       closeNoBorder: require('./UIV2/Icon/closeNoBorder.png'),
@@ -183,6 +187,7 @@ const images = {
       payConfirm: require('./UIV2/Icon/payConfirm.png'),
       payProcess: require('./UIV2/Icon/payProcess.png'),
       blockScan: require('./UIV2/Icon/blockScan.png'),
+      icon_7702: require('./UIV2/Icon/icon_7702.png'),
       icon_CA: require('./UIV2/Icon/icon_CA.png'),
       icon_ai_support: require('./UIV2/Icon/icon_ai_support.png'),
       revoke: require('./UIV2/Icon/revoke.png'),
@@ -232,9 +237,12 @@ const images = {
       enterPrivateKey: require('./UIV2/Icon/enterPrivateKey.png'),
       warning: require('./UIV2/Icon/warning.png'),
       success: require('./UIV2/Icon/success.png'),
+      successDark: require('./UIV2/Icon/successDark.png'),
       icon_send_outline: require('./UIV2/Icon/icon_send_outline.png'),
       icon_waiting_for_confirm_outline: require('./UIV2/Icon/icon_waiting_for_confirm_outline.png'),
       successBlue: require('./UIV2/Icon/successBlue.png'),
+      limitOrderPlaced: require('./UIV2/Icon/limitOrderPlaced.png'),
+      keyringOneLogo: require('./UIV2/Icon/keyringOneLogo.png'),
       failed: require('./UIV2/Icon/failed.png'),
       arrowRightLow: require('./UIV2/Icon/arrowRightLow.png'),
       icon_history_24h: require('./UIV2/Icon/icon_history_24h.png'),
@@ -250,6 +258,7 @@ const images = {
       deleteWhite: require('./UIV2/Icon/deleteWhite.png'),
       deleteBrand: require('./UIV2/Icon/deleteBrand.png'),
       exchange: require('./UIV2/Icon/exchange.png'),
+      exchange_white: require('./UIV2/Icon/exchange_white.png'),
       withdraw: require('./UIV2/Icon/withdraw.png'),
       withdraw_white: require('./UIV2/Icon/withdraw_white.png'),
       browser: require('./UIV2/Icon/browser.png'),
@@ -300,7 +309,8 @@ const images = {
         twitter: require('./UIV2/Icon/Settings/twitter.png'),
         github: require('./UIV2/Icon/Settings/github.png'),
         currency: require('./UIV2/Icon/Settings/currencyDarkmode.png'),
-        reset: require('./UIV2/Icon/Settings/resetDarkmode.png')
+        reset: require('./UIV2/Icon/Settings/resetDarkmode.png'),
+        devMode: require('./UIV2/Icon/Settings/devMode.png')
       },
       gray_check_Icon: require('./UIV2/Icon/gray_check_Icon.png'),
       icon_past: require('./UIV2/Icon/icon_past.png'),
@@ -314,7 +324,9 @@ const images = {
       noInternet: require('./UIV2/Icon/noInternet.png'),
       notiMedium: require('./UIV2/Icon/notiMedium.png'),
       notiBrand: require('./UIV2/Icon/notiBrand.png'),
-      clear: require('./UIV2/Icon/clear.png')
+      clear: require('./UIV2/Icon/clear.png'),
+      deposit_white: require('./UIV2/Icon/deposit_white.png'),
+      deposit_blue: require('./UIV2/Icon/deposit_blue.png')
     },
     ExportToNFC: {
       step1: require('./UIV2/ExportToNFC/step1.png'),
