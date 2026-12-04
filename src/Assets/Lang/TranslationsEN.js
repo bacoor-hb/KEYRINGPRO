@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Insufficient balance',
       exceedsSafeMax: 'This amount would put your loan at risk of liquidation',
       psmInsufficientLiquidity: 'Not enough liquidity right now. Try a smaller amount or come back later.',
+      unableToRetrieveInfo: 'Unable to retrieve the information. Please visit the website directly to proceed {url}',
       hasDebtWarning: 'This position is collateral for a loan. Withdrawing lowers your health factor and can lead to liquidation.',
       nothingToWithdraw: 'There is nothing to withdraw from this position',
       invalidAmount: 'Enter a valid amount',

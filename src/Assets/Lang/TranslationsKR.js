@@ -78,6 +78,7 @@ export default {
       insufficientBalance: '잔액 부족',
       exceedsSafeMax: '이 금액은 대출이 청산될 위험을 초래할 수 있습니다',
       psmInsufficientLiquidity: '현재 유동성이 부족합니다. 더 적은 금액으로 시도하거나 나중에 다시 시도해 주세요.',
+      unableToRetrieveInfo: '정보를 가져올 수 없습니다. 계속하려면 웹사이트에 직접 접속하여 확인해 주세요. {url}',
       hasDebtWarning: '이 포지션은 대출의 담보입니다. 출금하면 헬스 팩터가 낮아져 청산될 수 있습니다.',
       nothingToWithdraw: '이 포지션에서 출금할 수 있는 금액이 없습니다',
       invalidAmount: '유효한 금액을 입력하세요',

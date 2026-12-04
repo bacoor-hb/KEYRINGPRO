@@ -151,7 +151,7 @@ export const DEFAULT_WC_APP_METADATA = {
   }
 }
 
-export const APP_VERSION = '6.4.0'
+export const APP_VERSION = '6.5.0'
 
 export const IconType = {
   // AntDesign: require('react-native-vector-icons/AntDesign').default,

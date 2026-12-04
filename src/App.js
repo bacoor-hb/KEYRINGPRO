@@ -17,7 +17,7 @@ import { resetKeychainWhenAppFirstLaunch, hasSavedPassword, hasLegacyPasscode, c
 import { initAutoLock } from 'common/autoLock'
 import { hasPassword as hasVaultPassword, isUnlocked } from 'common/secureVault'
 import { setDeepLinkHandler, stashPendingDeepLink } from 'common/deepLink'
-import { getConnectorV2, isWalletConnectPattern } from 'common/walletconnect'
+import { getConnectorV2, isWalletConnectPattern, listenWcBadgeSync } from 'common/walletconnect'
 import { closeAllRootOverlays } from 'common/rootOverlay'
 import { isExportKeyFromNfc, migratePrivateKeyToSeparateSecureDataInSecureStorage, migrateAccountListToV2, resolveAccountType } from 'common/wallet'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -55,6 +55,10 @@ export default class KeyringWallet extends Component {
       await migratePrivateKeyToSeparateSecureDataInSecureStorage()
 
       await this.hydrateReduxFromStorage()
+
+      // App icon badge = pending WalletConnect requests, set again on every return to the
+      // foreground (loading the requests above set it for this launch).
+      this.unsubscribeWcBadgeSync = listenWcBadgeSync()
 
       // Read the device region once at startup and keep the stored country in
       // sync (no OS permission / GPS — react-native-localize's getCountry).
@@ -102,6 +106,7 @@ export default class KeyringWallet extends Component {
   async componentWillUnmount () {
     this.linkingSubscription && this.linkingSubscription.remove()
     this.unsubscribeNetInfo && this.unsubscribeNetInfo()
+    this.unsubscribeWcBadgeSync && this.unsubscribeWcBadgeSync()
   }
 
   // Load persisted values into redux: secure-storage keys first, then

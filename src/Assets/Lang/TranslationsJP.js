@@ -78,6 +78,7 @@ export default {
       insufficientBalance: '残高が不足しています',
       exceedsSafeMax: 'この数量では、ローンが清算されるリスクがあります',
       psmInsufficientLiquidity: '現在、流動性が不足しています。数量を減らすか、しばらくしてから再度お試しください',
+      unableToRetrieveInfo: '情報を取得できませんでした。続行するには、ウェブサイトに直接アクセスしてご確認ください。{url}',
       hasDebtWarning: 'このポジションはローンの担保になっています。引き出すとヘルスファクターが低下し、清算される可能性があります',
       nothingToWithdraw: 'このポジションには引き出し可能な資産がありません',
       invalidAmount: '有効な数量を入力してください',

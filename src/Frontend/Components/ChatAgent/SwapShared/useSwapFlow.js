@@ -15,7 +15,7 @@ import {
   toChainId,
   waitForAllowanceValue
 } from './swapChecks'
-import { toPlatformExchange, resolveDeBridgeRequestId, indexRelayTransaction } from './protocolExplorer'
+import { toPlatformExchange, resolveDeBridgeRequestId, indexRelayTransaction, resolveRelayReceived } from './protocolExplorer'
 import { PLATFORM_EXCHANGE } from 'common/constants/swap'
 
 // One tap, every transaction.
@@ -153,6 +153,29 @@ const refreshSwapBalances = ({ walletAddress, chainId, fromAddress, toAddress, f
 }
 
 /**
+ * Register a settled Relay swap with Relay's indexer, then read back what it
+ * actually delivered. Fire-and-forget: never throws, never blocks the DONE state.
+ * @param {{ requestId?: string, chainId: number, hash: string, rawTransaction: object, onReceived: Function }} params
+ * @returns {Promise<void>}
+ */
+const trackRelaySwap = async ({ requestId, chainId, hash, rawTransaction, onReceived }) => {
+  try {
+    await indexRelayTransaction({ requestId, chainId, hash, rawTransaction })
+  } catch (e) {
+    // Indexing only feeds the explorer link; the lookup below still runs.
+  }
+
+  try {
+    const received = await resolveRelayReceived({ hash, requestId })
+    if (received) {
+      onReceived(received)
+    }
+  } catch (e) {
+    // No executed amount — the card keeps the quote's estimate.
+  }
+}
+
+/**
  * Drives the approve → swap sequence and exposes the state the timeline renders.
  *
  * Used by `SwapTokenForm`, which serves both framings of the one transaction: a
@@ -261,6 +284,10 @@ export default function useSwapFlow ({
   // already has — but it does need `indexRelayTransaction` fired after the
   // receipt, or that page resolves to nothing.
   const [requestId, setRequestId] = useState(restored?.requestId ?? null)
+  // What the swap actually delivered, read from the router after the receipt
+  // (Relay only, `{ amountRaw, amountFormatted, symbol, decimals }`). Null until
+  // then — the card shows the quote's estimate meanwhile.
+  const [receivedOut, setReceivedOut] = useState(restored?.receivedOut ?? null)
 
   // The approvals to run, as one list whichever shape the caller passed. The
   // single-`approveTx` form is what this hook took before a swap could need two,
@@ -288,6 +315,7 @@ export default function useSwapFlow ({
     setSwapHash(null)
     setError(null)
     setRequestId(null)
+    setReceivedOut(null)
 
     const fail = (message) => {
       setError(message)
@@ -511,7 +539,9 @@ export default function useSwapFlow ({
         // this inside `getInfoDetailTx`; here it is the same registration,
         // fire-and-forget for the same reason as deBridge's lookup above — the
         // swap is already settled and only the link is still catching up.
-        indexRelayTransaction({
+        // Once indexed, the executed amount is read back (`/requests/v3`) to
+        // replace the quote's estimate on the card.
+        trackRelaySwap({
           requestId: quoteRequestId,
           chainId: id,
           hash: sHash,
@@ -520,8 +550,9 @@ export default function useSwapFlow ({
             data: swapTx.data,
             value: swapTx.value || '0',
             from: walletAddress
-          }
-        }).catch(() => {})
+          },
+          onReceived: setReceivedOut
+        })
       }
 
       // Everything this swap moved, re-read so the chat's balance-aware widgets
@@ -570,6 +601,7 @@ export default function useSwapFlow ({
     setApproveHashes([])
     setSwapHash(null)
     setRequestId(null)
+    setReceivedOut(null)
   }, [step])
 
   return {
@@ -580,6 +612,7 @@ export default function useSwapFlow ({
     approveHash: approveHashes[approveHashes.length - 1] ?? null,
     swapHash,
     requestId,
+    receivedOut,
     error,
     execute,
     reset,

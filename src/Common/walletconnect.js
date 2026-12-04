@@ -7,7 +7,7 @@ import ReduxService from './redux'
 import { DEFAULT_WC_APP_METADATA } from './constants/app'
 import notifee from '@notifee/react-native'
 import { formatJsonRpcResult } from '@json-rpc-tools/utils'
-import { Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 // import Minimizer from 'react-native-minimizer'
 import I18n from 'assets/Lang'
 import Config from 'react-native-config'
@@ -16,20 +16,33 @@ import { getDataFromSecureStorage } from './storage/secureStorage'
 import messaging from '@react-native-firebase/messaging'
 import { Minimizer } from './NativeModules/Minimizer'
 import { isURL } from './function'
+import { WC_GET_CAPABILITIES_METHOD, WC_UNSUPPORTED_EIP5792_METHODS } from './constants/walletConnect'
+import { getWcPushAction, isWcRequestExpired } from './walletConnectRequest'
 
 let walletconnectV2Core
 let walletKit
 
-// True while this JS context holds an open relay socket. Requests then arrive through
-// session_request, which sets the exact badge from the pending list.
+/**
+ * True while this JS context holds an open relay socket. Requests then arrive through
+ * session_request, which sets the exact badge from the pending list. A socket of an app
+ * that iOS suspended can still report open.
+ * @returns {boolean}
+ */
 export const isWalletKitRelayConnected = () => !!walletKit?.core?.relayer?.connected
 
-// EIP-5792: reject these with Method Not Found (wallet doesn't implement send/status flow)
-const UNSUPPORTED_EIP5792_METHODS = [
-  'wallet_sendCalls',
-  'wallet_getCallsStatus',
-  'wallet_showCallsStatus'
-]
+/**
+ * The one WalletConnect Core of this JS context, created on first use. The push handler
+ * reads pushes with it before WalletKit starts; WalletKit then reuses it.
+ * @returns {Core}
+ */
+const getWalletConnectCore = () => {
+  if (!walletconnectV2Core) {
+    walletconnectV2Core = new Core({
+      projectId: Config.WALLETCONNECT_PROJECT_ID
+    })
+  }
+  return walletconnectV2Core
+}
 
 // Build wallet_getCapabilities response per WalletConnect docs — return success with
 // atomic.status = "unsupported" for each requested chain.
@@ -88,11 +101,7 @@ export const getConnectorV2 = async (from = '?') => {
   let step = 'core'
 
   try {
-    if (!walletconnectV2Core) {
-      walletconnectV2Core = new Core({
-        projectId: Config.WALLETCONNECT_PROJECT_ID
-      })
-    }
+    const core = getWalletConnectCore()
 
     if (!walletKit) {
       step = 'init'
@@ -103,7 +112,7 @@ export const getConnectorV2 = async (from = '?') => {
       // waits forever while the wallet shows no popup, and no further error is logged
       // because the next call sees a truthy walletKit and skips this whole block.
       const kit = await WalletKit.init({
-        core: walletconnectV2Core,
+        core,
         metadata: DEFAULT_WC_APP_METADATA
       })
 
@@ -119,7 +128,7 @@ export const getConnectorV2 = async (from = '?') => {
         const method = requestEvent?.params?.request?.method
 
         // Always respond so the dApp's pending promise resolves — otherwise dApp blocks its own queue
-        if (method === 'wallet_getCapabilities') {
+        if (method === WC_GET_CAPABILITIES_METHOD) {
           try {
             const result = buildGetCapabilitiesResult(requestEvent)
             const response = formatJsonRpcResult(requestEvent.id, result)
@@ -130,7 +139,7 @@ export const getConnectorV2 = async (from = '?') => {
           return
         }
 
-        if (UNSUPPORTED_EIP5792_METHODS.includes(method)) {
+        if (WC_UNSUPPORTED_EIP5792_METHODS.includes(method)) {
           try {
             await kit.respondSessionRequest({
               topic: requestEvent.topic,
@@ -187,42 +196,172 @@ export const getConnectorV2 = async (from = '?') => {
   }
 }
 
-export const handleWCv2PushNotifications = async (notification) => {
+/**
+ * Read the request inside a WalletConnect push with the session key on this device.
+ * @param {{ topic: string, message?: string }} data - push data
+ * @returns {Promise<{ hasSession: boolean, payload?: object }>} `payload` is missing when the
+ *   message could not be read; `hasSession` is false only when the key is surely gone
+ */
+const readWcPushRequest = async ({ topic, message }) => {
+  if (!message) {
+    return { hasSession: true }
+  }
+
   try {
-    // get the topic, encrypted message & tag from the notification payload
-    const { topic } = notification.data
+    const core = getWalletConnectCore()
+    await core.crypto.init()
 
-    const walletConnectRedux = getDataFromSecureStorage(KEYSTORE.SET_WALLET_CONNECT)
-    const findWalletconnect = (walletConnectRedux || []).filter((item, index) => {
-      return item?.session?.topic === topic
-    })
+    // An empty keychain means it could not be loaded, not that the session is gone.
+    const hasAnyKey = core.crypto.keychain.keychain.size > 0
+    if (hasAnyKey && !core.crypto.hasKeys(topic)) {
+      return { hasSession: false }
+    }
 
-    const dappName = findWalletconnect?.[0]?.session?.peer?.metadata?.name || 'Dapp'
+    const payload = await core.crypto.decode(topic, message)
+    return { hasSession: true, payload }
+  } catch (_e) {
+    return { hasSession: true }
+  }
+}
 
-    // Create a channel (required for Android)
-    const channelId = await notifee.createChannel({
-      id: 'walletConnect-signature-requests',
-      name: 'New Requests'
-    })
+/**
+ * A request of this JS context's WalletKit, if it started (the app was running).
+ * @param {number} [id] - JSON-RPC request id
+ * @returns {{ isAnswered: boolean, isPending: boolean }}
+ */
+const getRequestStateInThisRun = (id) => {
+  if (!walletKit || id === undefined) {
+    return { isAnswered: false, isPending: false }
+  }
 
-    // Display a notification
-    await notifee.displayNotification({
-      title: 'KEYRING PRO',
-      body: `New Request from ${dappName}`,
-      android: {
-        channelId,
-        smallIcon: 'ic_stat_name',
-        // pressAction is needed if you want the notification to open the app when pressed
-        pressAction: {
-          id: 'default'
-        }
+  const record = walletKit.core?.history?.records?.get(id)
+  const pendingRequests = walletKit.getPendingSessionRequests() || []
+  const isPending = pendingRequests.some((pending) => String(pending?.id) === String(id))
+  return { isAnswered: record?.response !== undefined, isPending }
+}
+
+/**
+ * Show "New Request from <dApp>" for a session.
+ * @param {string} topic - session topic
+ */
+const showWcRequestNotification = async (topic) => {
+  const walletConnectRedux = getDataFromSecureStorage(KEYSTORE.SET_WALLET_CONNECT)
+  const findWalletconnect = (walletConnectRedux || []).filter((item) => {
+    return item?.session?.topic === topic
+  })
+
+  const dappName = findWalletconnect?.[0]?.session?.peer?.metadata?.name || 'Dapp'
+
+  // Create a channel (required for Android)
+  const channelId = await notifee.createChannel({
+    id: 'walletConnect-signature-requests',
+    name: 'New Requests'
+  })
+
+  await notifee.displayNotification({
+    title: 'KEYRING PRO',
+    body: `New Request from ${dappName}`,
+    android: {
+      channelId,
+      smallIcon: 'ic_stat_name',
+      // pressAction is needed if you want the notification to open the app when pressed
+      pressAction: {
+        id: 'default'
       }
+    }
+  })
+}
+
+/**
+ * WalletConnect push received in the background (data only: topic, tag, encrypted request).
+ * Shows the notification and counts the request on the app icon badge, unless the request
+ * no longer needs the user (see getWcPushAction).
+ * @param {object} remoteMessage - FCM message
+ */
+export const handleWCv2PushNotifications = async (remoteMessage) => {
+  try {
+    const data = remoteMessage?.data || {}
+    const { hasSession, payload } = await readWcPushRequest(data)
+    const { isAnswered, isPending } = getRequestStateInThisRun(payload?.id)
+
+    const { notify, countBadge } = getWcPushAction({
+      appState: AppState.currentState,
+      tag: data.tag,
+      hasSession,
+      payload,
+      isAnswered,
+      isCounted: isPending,
+      isRelayConnected: isWalletKitRelayConnected()
     })
 
-    // with this information you can show a local push notification to the user
+    if (countBadge) {
+      await notifee.incrementBadgeCount()
+    }
+    if (notify) {
+      await showWcRequestNotification(data.topic)
+    }
   } catch (error) {
     // do nothing
   }
+}
+
+/**
+ * Send the answer of a request to the dApp.
+ * @param {string} topic - session topic
+ * @param {object} response - JSON-RPC result or error
+ * @returns {Promise<boolean>} sent; false when it did not reach the relay (no network, request gone…)
+ */
+export const respondWcRequest = async (topic, response) => {
+  try {
+    const kit = await getConnectorV2()
+    await kit.respondSessionRequest({ topic, response })
+    return true
+  } catch (_e) {
+    return false
+  }
+}
+
+/**
+ * Whether the dApp still waits for this request: WalletKit still holds it and it has not
+ * expired. Unknown (WalletKit could not start) counts as answerable.
+ * @param {{ id: number }} request - item of callRequestRedux
+ * @returns {Promise<boolean>}
+ */
+export const isWcRequestAnswerable = async (request) => {
+  const kit = await getConnectorV2()
+  if (!kit) {
+    return true
+  }
+
+  const pendingRequests = kit.getPendingSessionRequests() || []
+  const sdkRequest = pendingRequests.find((pending) => String(pending?.id) === String(request?.id))
+  if (!sdkRequest) {
+    return false
+  }
+  return !isWcRequestExpired(sdkRequest)
+}
+
+/**
+ * Set the app icon badge to the number of pending requests (the exact count).
+ */
+export const syncWcBadgeWithPendingRequests = () => {
+  const callRequestRedux = ReduxService.getReduxDataByKey('callRequestRedux', [])
+  const pendingCount = (callRequestRedux || []).flat().length
+  notifee.setBadgeCount(pendingCount)
+}
+
+/**
+ * Keep the badge exact each time the app comes back to the foreground: a push handled in
+ * the background only adds to it. Call once, after the stored requests are loaded.
+ * @returns {Function} unsubscribe
+ */
+export const listenWcBadgeSync = () => {
+  const subscription = AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      syncWcBadgeWithPendingRequests()
+    }
+  })
+  return () => subscription.remove()
 }
 
 export const getUrlIconWalletConnect = (urlIcon, urlSite) => {

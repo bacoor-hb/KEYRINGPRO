@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Unzureichendes Guthaben',
       exceedsSafeMax: 'Dieser Betrag würde Ihr Darlehen dem Liquidationsrisiko aussetzen',
       psmInsufficientLiquidity: 'Derzeit ist nicht genügend Liquidität vorhanden. Versuchen Sie es mit einem kleineren Betrag oder später erneut.',
+      unableToRetrieveInfo: 'Die Informationen konnten nicht abgerufen werden. Bitte besuche die Website direkt, um sie zu überprüfen und fortzufahren. {url}',
       hasDebtWarning: 'Diese Position dient als Sicherheit für ein Darlehen. Eine Abhebung senkt Ihren Health Factor und kann zur Liquidation führen.',
       nothingToWithdraw: 'Aus dieser Position kann nichts abgehoben werden',
       invalidAmount: 'Geben Sie einen gültigen Betrag ein',

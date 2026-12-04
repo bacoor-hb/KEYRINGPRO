@@ -10433,10 +10433,10 @@ jsonify@^0.0.1:
     array-includes "^3.1.5"
     object.assign "^4.1.3"
 
-keyring-agent-core@^0.4.15:
-  version "0.4.15"
-  resolved "https://registry.yarnpkg.com/keyring-agent-core/-/keyring-agent-core-0.4.15.tgz#4f9ba922b84da6074a0a63256c16bf2ac01e5b20"
-  integrity sha512-sKVBR/RIEOaKaaEAPkp4r0j+hbh7gwCvg0J6MG6JPKFWykRx31D4gyJ5Metzr/gRqSeCUVhE9E5+Ns+9H6IbHQ==
+keyring-agent-core@^0.4.16:
+  version "0.4.16"
+  resolved "https://registry.yarnpkg.com/keyring-agent-core/-/keyring-agent-core-0.4.16.tgz#65a15c0aee24d5b9dcbd91d975cec9f59ff62568"
+  integrity sha512-BvuoTs/liTCsJpyPG7qLODd/rVzmZUOhmcFeHFEP5yQZe4WzkKbPFYXb/OV2SYD+0lA1xRQiYiWqQBK5RNQukw==
   dependencies:
     "@langchain/core" "^1.1.48"
     "@langchain/langgraph" "^1.5.3"

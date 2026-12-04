@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Saldo insuficiente',
       exceedsSafeMax: 'Esta cantidad pondría tu préstamo en riesgo de liquidación',
       psmInsufficientLiquidity: 'No hay suficiente liquidez en este momento. Prueba con una cantidad menor o vuelve más tarde.',
+      unableToRetrieveInfo: 'No se pudo obtener la información. Visita directamente el sitio web para verificarla y continuar. {url}',
       hasDebtWarning: 'Esta posición es garantía de un préstamo. Retirar reduce tu health factor y puede provocar una liquidación.',
       nothingToWithdraw: 'No hay nada que retirar de esta posición',
       invalidAmount: 'Introduce una cantidad válida',

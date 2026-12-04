@@ -1,3 +1,4 @@
+import { swapProviderFactory } from 'keyring-agent-core'
 import BaseAPI from 'controller/API/BaseAPI'
 import ReduxService from 'common/redux'
 import { REDUX_KEY } from 'common/constants/redux'
@@ -181,4 +182,50 @@ export const indexRelayTransaction = async ({ requestId, chainId, hash, rawTrans
 
   const results = await Promise.allSettled(calls)
   return results.some((r) => r.status === 'fulfilled')
+}
+
+/**
+ * What a settled Relay swap actually delivered, read from Relay (`GET /requests/v3`
+ * via the core's `RelayProvider.getRequestDetail`) — the executed amount, not the
+ * quote's estimate. Polls briefly because Relay indexes the tx a moment after the
+ * receipt. Never throws.
+ * @param {{ hash: string, requestId?: string, attempts?: number, intervalMs?: number }} params
+ * @returns {Promise<{ amountRaw: string, amountFormatted?: string, symbol?: string, decimals?: number }|null>}
+ */
+export const resolveRelayReceived = async ({ hash, requestId, attempts = 5, intervalMs = 2000 }) => {
+  if (!hash && !requestId) {
+    return null
+  }
+
+  const service = swapProviderFactory.getServiceByProvider(PLATFORM_EXCHANGE.relay)
+  // A core build without `getRequestDetail` (< v3 migration) keeps the estimate.
+  if (typeof service?.getRequestDetail !== 'function') {
+    return null
+  }
+
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const detail = await service.getRequestDetail({ requestId, txHash: hash })
+      if (detail?.amountOut) {
+        return {
+          amountRaw: detail.amountOut,
+          amountFormatted: detail.amountOutFormatted,
+          symbol: detail.currencyOut?.symbol,
+          decimals: detail.currencyOut?.decimals
+        }
+      }
+      // Settled without an out amount (failure / refund) — nothing more to wait for.
+      const isSettled = detail?.status === 'FAILED' || detail?.status === 'COMPLETED'
+      if (isSettled) {
+        return null
+      }
+    } catch (e) {
+      // Best-effort — fall through to the next attempt.
+    }
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs))
+    }
+  }
+
+  return null
 }

@@ -18,6 +18,125 @@ const convertChainId = (chainId) => {
   return chainId
 }
 
+/**
+ * Quote steps in the shape the app reads.
+ * @param {Array} steps - `steps` of a quote response
+ * @param {string} requestId - `requestId` of the same response
+ * @returns {Array} steps with `items: [{ data, check }]` and a per-step `requestId`
+ */
+const normalizeStepsToV2 = (steps, requestId) => {
+  if (!Array.isArray(steps)) {
+    return steps
+  }
+
+  return steps.map((step) => ({
+    ...step,
+    requestId,
+    items: [{
+      status: step.status,
+      data: step.data,
+      check: step.check
+    }]
+  }))
+}
+
+/**
+ * One fee component in the shape the app reads.
+ * @param {object} component - a fee component ({ usd, amount, amountFormatted })
+ * @param {object} currency - `fees.currency` of the same response
+ * @returns {object} { currency, amount, amountFormatted, amountUsd }
+ */
+const toV2Fee = (component, currency) => ({
+  currency,
+  amount: component?.amount || '0',
+  amountFormatted: component?.amountFormatted || '0',
+  amountUsd: BigNumber(component?.usd || 0).abs().toFixed()
+})
+
+/**
+ * Quote fees in the shape the app reads.
+ * @param {object} res - a quote response
+ * @returns {object} { gas, relayer, relayerGas, relayerService, app, subsidized }
+ */
+const normalizeFeesToV2 = (res) => {
+  const fees = res?.fees || {}
+  const currency = fees.currency
+  const execution = toV2Fee(fees.execution, currency)
+  const platform = toV2Fee(fees.platform, currency)
+
+  // Whole relayer cost = execution + platform.
+  const relayer = {
+    currency,
+    amount: BigNumber(execution.amount).plus(platform.amount).toFixed(),
+    amountFormatted: BigNumber(execution.amountFormatted).plus(platform.amountFormatted).toFixed(),
+    amountUsd: BigNumber(execution.amountUsd).plus(platform.amountUsd).toFixed()
+  }
+
+  return {
+    // `originGas` is omitted when zero or when the solver pays origin gas.
+    gas: {
+      currency: res?.originGas?.currency,
+      amount: res?.originGas?.amount || '0',
+      amountFormatted: res?.originGas?.amountFormatted || '0',
+      amountUsd: res?.originGas?.amountUsd || '0'
+    },
+    relayer,
+    relayerGas: execution,
+    relayerService: platform,
+    app: toV2Fee(fees.app, currency),
+    subsidized: toV2Fee(fees.sponsored, currency)
+  }
+}
+
+/**
+ * Fills in `amountFormatted` when the leg reports only the raw `amount`.
+ * @param {object} amount - an amount object ({ currency, amount, amountFormatted, amountUsd })
+ * @returns {object|undefined} the same amount with `amountFormatted` set
+ */
+const toV2Amount = (amount) => {
+  if (!amount || amount.amountFormatted) {
+    return amount
+  }
+
+  const decimals = amount.currency?.decimals
+
+  if (!amount.amount || decimals === undefined || decimals === null) {
+    return amount
+  }
+
+  return {
+    ...amount,
+    amountFormatted: BigNumber(amount.amount).shiftedBy(-Number(decimals)).toFixed()
+  }
+}
+
+/**
+ * One request in the shape the app reads.
+ * @param {object} request - one item of the `requests` array
+ * @returns {object} the same request with `requestId` and `data.metadata` filled in
+ */
+const normalizeRequestToV2 = (request) => {
+  if (!request) {
+    return request
+  }
+
+  const actual = request.data?.route?.actual
+  // A cross-chain fill reports the destination leg; a same-chain swap has only the origin one.
+  const currencyOut = actual?.destination?.outputCurrency || actual?.origin?.outputCurrency
+
+  return {
+    ...request,
+    requestId: request.requestId || request.id,
+    data: {
+      ...request.data,
+      metadata: request.data?.metadata || {
+        currencyIn: toV2Amount(actual?.origin?.inputCurrency),
+        currencyOut: toV2Amount(currencyOut)
+      }
+    }
+  }
+}
+
 async function formatFees (fees, srcChainId, currencyIn) {
   const result = {}
   const priceCurrencyIn = BigNumber(currencyIn.amountUsd).dividedBy(currencyIn.amountFormatted).toFixed()
@@ -136,7 +255,7 @@ export default class RelayAdapter extends BaseSwapService {
         isHasAffiliate = true
       }
 
-      // Relay uses /quote/v2 endpoint for both same-chain and cross-chain
+      // Relay uses the same endpoint for same-chain and cross-chain
       const quoteParams = {
         user: senderAddress,
         originChainId: convertChainId(srcChainId),
@@ -158,35 +277,21 @@ export default class RelayAdapter extends BaseSwapService {
         quoteParams.slippageTolerance = Math.floor(slippage * 100).toString()
       }
 
-      const headers = {
-        'content-type': 'application/json'
-      }
-      if (this.apiKey) {
-        headers['x-api-key'] = this.apiKey
-      }
+      // The API key is added by `_makeRelayRequest`
+      const res = await this._makeRelayRequest('/quote/v3', quoteParams, {}, 'POST')
 
-      // Make POST request to /quote/v2
-      const res = await this._makeRelayRequest('/quote/v2', quoteParams, headers, 'POST')
-
-      if (!res || res.error) {
+      // An error comes back as `errorCode` + `message`.
+      if (!res || res.errorCode || res.error) {
         return {
           success: false,
-          error: res?.error || 'Unknown error',
+          error: res?.errorCode || res?.error || 'Unknown error',
           errorMessage: res?.message || 'Failed to fetch quote from Relay'
         }
       }
 
-      // Relay response structure:
-      // {
-      //   steps: [
-      //     { id: "approve", items: [{ data: { from, to, data, value, chainId, ... } }] },
-      //     { id: "swap", items: [{ data: { ... }, check: { endpoint, method } }] }
-      //     // OR
-      //     { id: "deposit", items: [{ data: { ... }, check: { endpoint, method } }] } // when input is native token
-      //   ],
-      //   fees: { gas, relayer, relayerGas, relayerService, app },
-      //   details: { currencyIn, currencyOut, rate, timeEstimate, ... }
-      // }
+      // Reshape the answer so everything below reads one format.
+      res.steps = normalizeStepsToV2(res.steps, res.requestId)
+      res.fees = normalizeFeesToV2(res)
 
       // Find approve and swap/deposit steps
       const approveStep = res.steps?.findLast(step => step.id === 'approve') ?? null
@@ -396,9 +501,9 @@ export default class RelayAdapter extends BaseSwapService {
 
       // Map Relay status to standard status
       let mappedStatus = 'PENDING'
-      if (res.status === 'success' || res.status === 'refunded') {
+      if (res.status === 'success' || res.status === 'refund' || res.status === 'refunded') {
         mappedStatus = 'COMPLETED'
-      } else if (res.status === 'waiting' || res.status === 'pending' || res.status === 'delayed' || res.status === 'submitted') {
+      } else if (res.status === 'waiting' || res.status === 'pending' || res.status === 'depositing' || res.status === 'submitted') {
         mappedStatus = 'PENDING'
       } else if (res.status === 'failure' || res.status === 'expired') {
         mappedStatus = 'FAILED'
@@ -424,10 +529,14 @@ export default class RelayAdapter extends BaseSwapService {
   async _makeRelayRequest (endpoint, params, headers = {}, method = 'POST') {
     const url = `${this.apiBaseUrl}${endpoint}`
 
+    // Relay authenticates with the integrator API key.
+    const authHeaders = this.apiKey ? { 'x-api-key': this.apiKey } : {}
+
     const options = {
       method: method,
       headers: {
         'Content-Type': 'application/json',
+        ...authHeaders,
         ...headers
       }
     }
@@ -554,7 +663,8 @@ export default class RelayAdapter extends BaseSwapService {
         return { data: null, status: 'CANCELLED' }
       }
 
-      const res = await this._makeRelayRequest('/requests/v2', { hash }, {}, 'GET')
+      // Look the request up by its deposit tx hash.
+      const res = await this._makeRelayRequest('/requests/v3', { depositTxHash: hash }, {}, 'GET')
       let data = res?.requests || null
 
       if (!data || (Array.isArray(data) && data.length === 0)) {
@@ -570,6 +680,8 @@ export default class RelayAdapter extends BaseSwapService {
       if (Array.isArray(data) && data.length > 0) {
         data = data[0]
       }
+
+      data = normalizeRequestToV2(data)
 
       return {
         data,

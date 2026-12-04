@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Số dư không đủ',
       exceedsSafeMax: 'Số lượng này có thể khiến khoản vay của bạn bị thanh lý',
       psmInsufficientLiquidity: 'Hiện không đủ thanh khoản. Hãy thử số lượng nhỏ hơn hoặc quay lại sau.',
+      unableToRetrieveInfo: 'Không thể lấy thông tin. Vui lòng truy cập trực tiếp website để xác nhận và tiếp tục. {url}',
       hasDebtWarning: 'Vị thế này đang là tài sản thế chấp cho khoản vay. Việc rút sẽ làm giảm health factor và có thể dẫn đến thanh lý.',
       nothingToWithdraw: 'Không có số dư nào để rút từ vị thế này',
       invalidAmount: 'Vui lòng nhập số lượng hợp lệ',

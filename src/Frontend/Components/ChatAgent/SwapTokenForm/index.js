@@ -81,6 +81,25 @@ const PERCENTS = [50, 100]
 const tokenIcon = (token, chainId) =>
   token?.logo || (token?.address === 'native' ? getChainIconByChain(chainId) : undefined)
 
+/**
+ * Human amount of what a swap actually delivered (`useSwapFlow`'s `receivedOut`).
+ * @param {{ amountRaw?: string, amountFormatted?: string, decimals?: number }|null} receivedOut
+ * @param {number} [tokenDecimals] The out token's decimals, preferred over Relay's.
+ * @returns {string|null} Human amount, or null when there is none.
+ */
+const toReceivedAmount = (receivedOut, tokenDecimals) => {
+  if (!receivedOut) {
+    return null
+  }
+
+  const decimals = tokenDecimals ?? receivedOut.decimals
+  const isRawUsable = /^\d+$/.test(String(receivedOut.amountRaw || '')) && decimals != null
+  if (isRawUsable) {
+    return weiToHuman(BigInt(receivedOut.amountRaw), decimals)
+  }
+  return receivedOut.amountFormatted || null
+}
+
 export default function SwapTokenForm ({
   props,
   language,
@@ -407,7 +426,7 @@ export default function SwapTokenForm ({
     })
   }, [x402Path, chain?.hexId, chainId, walletAddress, quote?.swapTx?.to, quote?.provider, fromToken?.address, toToken?.address, amount, markX402Paid, language])
 
-  const { step, approveHashes, swapHash, requestId, error, execute, reset, settledLive, restoredFromHistory } = useSwapFlow({
+  const { step, approveHashes, swapHash, requestId, receivedOut, error, execute, reset, settledLive, restoredFromHistory } = useSwapFlow({
     fromToken: flowFromToken,
     toToken: flowToToken,
     swapTx: quote?.swapTx,
@@ -544,6 +563,9 @@ export default function SwapTokenForm ({
       // redraw that link rather than lose it (the lookup that produced it only
       // runs once, right after the receipt).
       requestId,
+      // The executed amount (Relay `/requests/v3`), so a re-opened card shows
+      // what was received rather than falling back to the estimate.
+      receivedOut,
       // The router that executed it, stored on its own rather than read back off
       // the restored quote: a quote restored past its TTL keeps only the estimate
       // (no calldata, no provider), which would leave a completed swap showing its
@@ -560,7 +582,7 @@ export default function SwapTokenForm ({
       // ages from when it was actually taken rather than from this mount.
       quote
     })
-  }, [step, approveHashes, swapHash, requestId, swapProvider, error, isIdle, x402Paid, amount, quote, onPersist])
+  }, [step, approveHashes, swapHash, requestId, receivedOut, swapProvider, error, isIdle, x402Paid, amount, quote, onPersist])
 
   // Let the host scroll to keep the latest status in view, on a REAL transition
   // only — never on a remount, which would drag the list down while the user is
@@ -576,9 +598,17 @@ export default function SwapTokenForm ({
     onStatusChange?.()
   }, [step, isIdle, isChecking, onStatusChange])
 
-  const received = useMemo(() => (
-    quote?.estimatedOut ? { amount: fmtAmount(quote.estimatedOut), symbol: toToken?.symbol } : null
-  ), [quote?.estimatedOut, toToken?.symbol])
+  // The executed amount once the router reports it (Relay), else the quote's estimate.
+  const received = useMemo(() => {
+    const actual = toReceivedAmount(receivedOut, toToken?.decimals)
+    if (actual) {
+      return { amount: fmtAmount(actual), symbol: toToken?.symbol || receivedOut?.symbol }
+    }
+    if (quote?.estimatedOut) {
+      return { amount: fmtAmount(quote.estimatedOut), symbol: toToken?.symbol }
+    }
+    return null
+  }, [receivedOut, quote?.estimatedOut, toToken?.decimals, toToken?.symbol])
 
   // The one message under the panels. The user's own input outranks the router:
   // a provider explaining why an unaffordable amount could not be priced is noise

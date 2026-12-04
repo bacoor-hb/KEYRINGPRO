@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Onvoldoende saldo',
       exceedsSafeMax: 'Dit bedrag brengt je lening in gevaar van liquidatie',
       psmInsufficientLiquidity: 'Op dit moment niet genoeg liquiditeit. Probeer een kleiner bedrag of kom later terug.',
+      unableToRetrieveInfo: 'De informatie kon niet worden opgehaald. Ga rechtstreeks naar de website om deze te controleren en verder te gaan. {url}',
       hasDebtWarning: 'Deze positie is onderpand voor een lening. Opnemen verlaagt je health factor en kan tot liquidatie leiden.',
       nothingToWithdraw: 'Er is niets op te nemen uit deze positie',
       invalidAmount: 'Voer een geldig bedrag in',

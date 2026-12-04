@@ -274,6 +274,19 @@ export const isOraclePricedType = (type) => ORACLE_PRICED_TYPES.includes(type)
 /** Share-based in the sense of "balanceOf is not the underlying" — vault or oracle-priced. */
 export const isShareBasedType = (type) => VAULT_TYPES.includes(type) || isOraclePricedType(type)
 
+/** Spark markets: they pay out only the USDC the vault / PSM3 holds right now. */
+export const SPARK_TYPES = ['spark', 'spark-ethereum', 'spark-l2-susds']
+
+/**
+ * True for a Spark market.
+ * @param {string} type Market type.
+ * @returns {boolean}
+ */
+export const isSparkType = (type) => SPARK_TYPES.includes(type)
+
+/** Spark app, used when core gave the market no page of its own. */
+export const SPARK_APP_URL = 'https://app.spark.finance'
+
 /**
  * Spark PSM3 — the L2 swap between USDC, USDS and sUSDS, and the only way out of
  * a cross-chain sUSDS position.

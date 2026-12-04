@@ -37,7 +37,7 @@ import {
   useWithdrawFeeCheck
 } from './useWithdrawQueries'
 import { assetDecimalsOf, fromUnits } from './withdrawChecks'
-import { ENCODABLE_MARKET_TYPES, isShareBasedType } from './abis'
+import { ENCODABLE_MARKET_TYPES, SPARK_APP_URL, isShareBasedType } from './abis'
 import MyDotsLoading from 'frontend/Components/UI/MyDotsLoading'
 
 // Withdraw from a lending position.
@@ -194,6 +194,7 @@ const WithdrawToken = ({ _this }) => {
     step,
     hash,
     error: flowError,
+    showProtocolLink,
     execute
   } = useWithdrawFlow({
     market,
@@ -680,6 +681,7 @@ const WithdrawToken = ({ _this }) => {
           step={step}
           hash={hash}
           error={flowError}
+          errorUrl={showProtocolLink ? (lendingInfo?.protocolUrl || SPARK_APP_URL) : null}
           busy={busy}
           chainId={chainId}
           walletAddress={walletAddress}

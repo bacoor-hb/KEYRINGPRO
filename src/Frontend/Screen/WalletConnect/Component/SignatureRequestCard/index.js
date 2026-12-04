@@ -6,7 +6,7 @@ import { formatJsonRpcErrorForWalletConnectV2, formatWeb3Error, lowerCase } from
 import { getSizeImgSquare, pixelByHeight } from 'common/styles'
 import ReduxService from 'common/redux'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
-import { getConnectorV2, redirectBackToDapp } from 'common/walletconnect'
+import { isWcRequestAnswerable, redirectBackToDapp, respondWcRequest } from 'common/walletconnect'
 import { getAccountInfoByRequest, removeCallRequest } from 'common/chain'
 import { getPrivateKeyByAddress, isAccountFromKeyCard, remove0xFromPrivateKey } from 'common/wallet'
 // No re-auth before signing for now: the user already authenticated at app
@@ -105,6 +105,39 @@ const SignatureRequestCard = (props) => {
     }
   }
 
+  /**
+   * The dApp no longer waits for this request (expired): never sign it, take it off the
+   * list (this drawer then closes).
+   */
+  const dropExpiredRequest = () => {
+    setIsPressingSign(false)
+    showAlert(I18n.t('NFC.userCancel'), '', { type: true, timeout: 4000 })
+    removeCallRequest(accountIndex, item)
+  }
+
+  /**
+   * The answer did not reach the dApp (no network…) while it still waits: keep the request
+   * so the user can try again.
+   */
+  const keepRequestForRetry = () => {
+    setIsPressingSign(false)
+    showAlert(I18n.t('GlobalError.somethingWrongErr'), '', { type: true, timeout: 4000 })
+  }
+
+  /**
+   * After an error answer: off the list once the dApp got it, otherwise kept so the user
+   * can answer again.
+   * @param {object} payload - the request
+   * @param {boolean} isSent - the error answer reached the dApp
+   */
+  const finishErrorAnswer = (payload, isSent) => {
+    if (isSent) {
+      removeCallRequest(accountIndex, payload)
+    } else {
+      setIsPressingSign(false)
+    }
+  }
+
   const approveSignTypedDataEVM = async (payload) => {
     const dataToSign = payload.params.request.params[1]
     const handleRedirectBackToDapp = () => {
@@ -138,8 +171,11 @@ const SignatureRequestCard = (props) => {
 
         if (result) {
           const response = formatJsonRpcResult(payload.id, result)
-          const connectorV2 = await getConnectorV2()
-          await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+          const isSent = await respondWcRequest(payload.topic, response)
+          if (!isSent) {
+            keepRequestForRetry()
+            return
+          }
           handleRedirectBackToDapp()
         }
 
@@ -149,24 +185,20 @@ const SignatureRequestCard = (props) => {
         }, 2000)
       } else {
         const response = formatJsonRpcErrorForWalletConnectV2(payload)
-        const connectorV2 = await getConnectorV2()
-
-        await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+        const isSent = await respondWcRequest(payload.topic, response)
         showAlert(I18n.t('NFC.userCancel'), '', { type: true, callback: handleRedirectBackToDapp, timeout: 4000 })
-
-        removeCallRequest(accountIndex, payload)
+        finishErrorAnswer(payload, isSent)
       }
     } catch (error) {
       setIsPressingSign(false)
       showAlert(I18n.t('NFC.userCancel'), '', { type: true, callback: handleRedirectBackToDapp, timeout: 4000 })
 
+      let isSent = true
       if (walletConnectRedux?.[accountIndex]) {
         const response = formatJsonRpcErrorForWalletConnectV2(payload, formatWeb3Error(error))
-        const connectorV2 = await getConnectorV2()
-
-        await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+        isSent = await respondWcRequest(payload.topic, response)
       }
-      removeCallRequest(accountIndex, payload)
+      finishErrorAnswer(payload, isSent)
     }
   }
 
@@ -209,9 +241,11 @@ const SignatureRequestCard = (props) => {
           const response = errorMessage
             ? formatJsonRpcErrorForWalletConnectV2(payload, errorMessage)
             : formatJsonRpcResult(payload.id, result)
-          const connectorV2 = await getConnectorV2()
-
-          await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+          const isSent = await respondWcRequest(payload.topic, response)
+          if (!isSent) {
+            keepRequestForRetry()
+            return false
+          }
 
           if (walletConnectRedux[accountIndex].isFromDeepLink) {
             redirectBackToDapp(showAlert)
@@ -225,23 +259,20 @@ const SignatureRequestCard = (props) => {
         return !!result
       } else {
         const response = formatJsonRpcErrorForWalletConnectV2(payload)
-        const connectorV2 = await getConnectorV2()
-
-        await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+        const isSent = await respondWcRequest(payload.topic, response)
         showAlert(I18n.t('NFC.userCancel'), '', { type: true, timeout: 4000 })
-
-        removeCallRequest(accountIndex, payload)
+        finishErrorAnswer(payload, isSent)
       }
     } catch (error) {
       setIsPressingSign(false)
       showAlert(I18n.t('NFC.userCancel'), '', { type: true, timeout: 4000 })
 
+      let isSent = true
       if (walletConnectRedux?.[accountIndex]) {
         const response = formatJsonRpcErrorForWalletConnectV2(payload, formatWeb3Error(error))
-        const connectorV2 = await getConnectorV2()
-        await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+        isSent = await respondWcRequest(payload.topic, response)
       }
-      removeCallRequest(accountIndex, payload)
+      finishErrorAnswer(payload, isSent)
     }
   }
 
@@ -252,6 +283,13 @@ const SignatureRequestCard = (props) => {
     // const ok = await requestReauth()
     // if (!ok) return
     setIsPressingSign(true)
+
+    const isAnswerable = await isWcRequestAnswerable(item)
+    if (!isAnswerable) {
+      dropExpiredRequest()
+      return
+    }
+
     switch (item.method) {
       case 'personal_sign': {
         if (!keyringOneConnect) {

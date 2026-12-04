@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Yetersiz bakiye',
       exceedsSafeMax: 'Bu tutar kredinizi tasfiye riskine sokar',
       psmInsufficientLiquidity: 'Şu anda yeterli likidite yok. Daha küçük bir tutar deneyin veya daha sonra tekrar gelin.',
+      unableToRetrieveInfo: 'Bilgiler alınamadı. Lütfen doğrulamak ve devam etmek için doğrudan web sitesini ziyaret edin. {url}',
       hasDebtWarning: 'Bu pozisyon bir kredi için teminattır. Çekim yapmak health factor değerinizi düşürür ve tasfiyeye yol açabilir.',
       nothingToWithdraw: 'Bu pozisyondan çekilecek bir şey yok',
       invalidAmount: 'Geçerli bir tutar girin',

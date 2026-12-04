@@ -21,7 +21,8 @@ import StorageReduxAction from 'controller/Redux/actions/storageAction'
 import I18n from 'assets/Lang'
 import AllChainServices from 'controller/AllChainServices'
 import { formatJsonRpcResult } from '@json-rpc-tools/utils'
-import { getConnectorV2, redirectBackToDapp } from 'common/walletconnect'
+import { getConnectorV2, isWcRequestAnswerable, redirectBackToDapp, respondWcRequest } from 'common/walletconnect'
+import { removeCallRequest } from 'common/chain'
 import useGetNameFunctionDecoded from 'frontend/Hooks/useGetNameFunctionDecoded'
 import { getPrivateKeyByAddress, isAccountFromKeyCard, remove0xFromPrivateKey } from 'common/wallet'
 // No re-auth before signing for now: the user already authenticated at app
@@ -175,6 +176,15 @@ const RequestCard = (props) => {
       return
     }
 
+    // The dApp no longer waits for an expired request: never send its transaction.
+    const isAnswerable = await isWcRequestAnswerable(payload)
+    if (!isAnswerable) {
+      setIsPressingConfirm(false)
+      showAlert(I18n.t('NFC.userCancel'), '', { type: 'toast', timeout: 4000 })
+      removeCallRequest(accountIndex, payload)
+      return
+    }
+
     try {
       if (walletConnectRedux?.[accountIndex]?.connector) {
         let privateKey = getPrivateKeyByAddress(accountInfo?.address)
@@ -191,9 +201,9 @@ const RequestCard = (props) => {
         const result = await AllChainServices.signTransaction(remove0xFromPrivateKey(privateKey), payloadFinal, false, chainIdFromChain, isNeedSignTxOnly)
         if (result) {
           const response = formatJsonRpcResult(payload.id, result)
-          const connectorV2 = await getConnectorV2()
-
-          await connectorV2.respondSessionRequest({ topic: payload.topic, response })
+          // The transaction is already sent: even if the answer does not reach the dApp,
+          // the request must leave the list (Confirm again would send it a second time).
+          await respondWcRequest(payload.topic, response)
 
           walletConnectReduxTemp[accountIndex].historyCallRequest = [
             {

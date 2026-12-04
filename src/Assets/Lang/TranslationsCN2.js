@@ -78,6 +78,7 @@ export default {
       insufficientBalance: '餘額不足',
       exceedsSafeMax: '此數量可能導致您的貸款面臨清算風險',
       psmInsufficientLiquidity: '目前流動性不足。請嘗試減少提取數量，或稍後再試',
+      unableToRetrieveInfo: '無法取得資訊。請直接前往網站確認並繼續。{url}',
       hasDebtWarning: '此倉位是貸款的抵押品。提取後會降低您的健康因子，並可能導致清算',
       nothingToWithdraw: '此倉位沒有可提取的資產',
       invalidAmount: '請輸入有效的數量',

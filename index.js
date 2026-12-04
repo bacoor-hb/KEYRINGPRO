@@ -8,7 +8,7 @@ import App from './src/App'
 import { name as appName } from './app.json'
 import messaging from '@react-native-firebase/messaging'
 import notifee, { EventType } from '@notifee/react-native'
-import { handleWCv2PushNotifications, isWalletKitRelayConnected } from 'common/walletconnect.js'
+import { handleWCv2PushNotifications } from 'common/walletconnect.js'
 import { listenKeyringOneForegroundPush, listenKeyringOneNotificationTap } from 'common/keyringOneNotification'
 import { loadDevMode } from 'common/devMode'
 import { listenKeyringOneEnvSwitch } from 'common/keyringOneDevice'
@@ -41,15 +41,11 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
 
 messaging().setBackgroundMessageHandler(async remoteMessage => {
   // Only WalletConnect pushes carry a session topic
-  if (!remoteMessage?.data?.topic) return
-
-  // With a live relay socket the same request also arrives via session_request,
-  // which sets the badge to the pending count — incrementing here would count it twice.
-  // Without a socket (app killed / suspended) the push is the only signal.
-  if (!isWalletKitRelayConnected()) {
-    notifee.incrementBadgeCount()
+  if (!remoteMessage?.data?.topic) {
+    return
   }
-  handleWCv2PushNotifications(remoteMessage)
+  // Notification + app icon badge, only for a request that still needs the user.
+  await handleWCv2PushNotifications(remoteMessage)
 })
 
 // Registered at start-up (not in App) so the tap that cold-launched the app is not

@@ -1,11 +1,12 @@
 import React from 'react'
-import { View, TouchableOpacity } from 'react-native'
+import { View, TouchableOpacity, Linking } from 'react-native'
 
 import MyText from 'frontend/Components/UI/MyText'
 import MyIcon from 'frontend/Components/UI/MyIcon'
 import MyDotsLoading from 'frontend/Components/UI/MyDotsLoading'
 import StatusMessage from 'frontend/Components/UI/StatusMessage'
 import TxStepIcon from 'frontend/Components/UI/TxStepIcon'
+import I18nWithLinks from 'frontend/Components/UI/I18nWithLinks'
 
 import images from 'assets/Image'
 import I18n from 'assets/Lang'
@@ -34,9 +35,35 @@ import { WITHDRAW_STEP } from '../useWithdrawFlow'
  * @param {string} [walletAddress] The signer — used for the explorer fallback
  *   shown while no hash exists yet.
  * @param {Function} onCopyHash Copies the explorer URL for the hash.
+ * @param {string} [errorUrl] Protocol page shown as a tappable link after the error.
  */
-const WithdrawSteps = ({ step, hash, error, busy, chainId, walletAddress, onCopyHash }) => {
+const WithdrawSteps = ({ step, hash, error, busy, chainId, walletAddress, onCopyHash, errorUrl }) => {
   if (step === WITHDRAW_STEP.IDLE) return null
+
+  /**
+   * The failure text; with `errorUrl`, its `{url}` placeholder becomes a tappable link.
+   * @returns {React.ReactNode}
+   */
+  const renderErrorMessage = () => {
+    const message = error || I18n.t('v2.sendToken.txFailed')
+    if (!errorUrl) {
+      return message
+    }
+    const links = {
+      url: {
+        label: errorUrl,
+        onPress: () => Linking.openURL(errorUrl).catch(() => {})
+      }
+    }
+    return (
+      <I18nWithLinks
+        inline
+        text={message}
+        links={links}
+        linkClassName='text-brand underline'
+      />
+    )
+  }
 
   return (
     <View style={styles.stepWrap}>
@@ -126,7 +153,7 @@ const WithdrawSteps = ({ step, hash, error, busy, chainId, walletAddress, onCopy
           variant='error'
           title={I18n.t('v2.common.fail')}
           titleConfig={{ className: 'text-red', variant: 'subTitle' }}
-          message={error || I18n.t('v2.sendToken.txFailed')}
+          message={renderErrorMessage()}
           style={styles.statusResult}
         />
       ) : null}

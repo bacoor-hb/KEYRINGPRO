@@ -10,7 +10,7 @@ import { zeroAddress } from 'viem'
 import ViemWeb3, { TX_TRACK_CANCELLED, TX_TRACK_REVERTED } from 'src/Web3/ViemWeb3'
 import { psm3For } from 'keyring-agent-core'
 import { buildPsmApproveTx, buildPsmSwapTx, buildWithdrawTx, isVaultType, toUnits } from './buildWithdrawTx'
-import { isOraclePricedType } from './abis'
+import { isOraclePricedType, isSparkType } from './abis'
 import {
   checkTxFeeAffordable,
   psmMinAmountOut,
@@ -135,6 +135,8 @@ export default function useWithdrawFlow ({
   const [step, setStep] = useState(WITHDRAW_STEP.IDLE)
   const [hash, setHash] = useState(null)
   const [error, setError] = useState(null)
+  // The error comes with a link to the protocol's own app (Spark liquidity).
+  const [showProtocolLink, setShowProtocolLink] = useState(false)
 
   // Guards a double-tap: the button is disabled while busy, but a fast second
   // press can land before React re-renders with the new step.
@@ -144,6 +146,7 @@ export default function useWithdrawFlow ({
     setStep(WITHDRAW_STEP.IDLE)
     setHash(null)
     setError(null)
+    setShowProtocolLink(false)
     runningRef.current = false
   }, [])
 
@@ -200,7 +203,7 @@ export default function useWithdrawFlow ({
    *      amount, so a repeat exit costs one transaction instead of two.
    */
   const executePsmExit = useCallback(async ({
-    amount, isWithdrawAll, shares, assets, privateKey, fail
+    amount, isWithdrawAll, shares, assets, privateKey, fail, failTx
   }) => {
     const psm = psm3For(chainId)
     const shareToken = market?.receiptToken
@@ -251,7 +254,7 @@ export default function useWithdrawFlow ({
     // signed and paid gas. Its own message, because the fix is different from
     // "you asked for more than you have".
     if (liquidity !== null && amountOut > liquidity) {
-      return fail(I18n.t('v2.withdrawToken.psmInsufficientLiquidity'))
+      return failTx(I18n.t('v2.withdrawToken.psmInsufficientLiquidity'))
     }
 
     const minAmountOut = psmMinAmountOut(amountOut)
@@ -355,6 +358,7 @@ export default function useWithdrawFlow ({
     // must not linger under the new run.
     setHash(null)
     setError(null)
+    setShowProtocolLink(false)
 
     const fail = (message) => {
       setError(message)
@@ -362,6 +366,24 @@ export default function useWithdrawFlow ({
       runningRef.current = false
       onResult?.({ success: false, error: message })
     }
+
+    /**
+     * Fails a withdraw transaction that could not go through. On Spark this is
+     * almost always the vault / PSM3 being short of USDC, so the user is sent to
+     * the Spark app instead of seeing a generic error.
+     * @param {string} message Error shown for non-Spark markets.
+     */
+    const failTx = (message) => {
+      if (!isSparkType(market?.type)) {
+        return fail(message)
+      }
+      setShowProtocolLink(true)
+      return fail(I18n.t('v2.withdrawToken.unableToRetrieveInfo'))
+    }
+
+    // True while the withdraw tx is being broadcast, so the catch below knows the
+    // failure came from the transaction itself.
+    let isBroadcasting = false
 
     try {
       setStep(WITHDRAW_STEP.CHECKING)
@@ -447,7 +469,15 @@ export default function useWithdrawFlow ({
           tx,
           onGasLimit: (limit) => { withdrawGasLimit = limit }
         })
-        if (feeError) return fail(feeError)
+        // No estimate means the call reverts (e.g. Spark short of USDC); a fee
+        // shortfall keeps its own message.
+        const isEstimateFailed = feeError === I18n.t('chatAgent.walletActionEstimateFailed')
+        if (isEstimateFailed) {
+          return failTx(feeError)
+        }
+        if (feeError) {
+          return fail(feeError)
+        }
       }
 
       // Hot account → secure storage; cold (NFC keycard) account → a card scan.
@@ -465,7 +495,8 @@ export default function useWithdrawFlow ({
           shares,
           assets,
           privateKey,
-          fail
+          fail,
+          failTx
         })
       }
 
@@ -476,6 +507,7 @@ export default function useWithdrawFlow ({
       // from zero to non-zero and the bare estimate reverts out of gas.
       // `postBaseSendTxs` still floors this at its own estimate, so a 0 (nothing
       // measurable) is never signed as a zero limit.
+      isBroadcasting = true
       const results = await AllChainServices.postBaseSendTxs(
         toChainId(chainId),
         privateKey,
@@ -483,7 +515,10 @@ export default function useWithdrawFlow ({
         false
       )
       const txHash = results?.[0]
-      if (!txHash) return fail(I18n.t('v2.sendToken.txFailed'))
+      if (!txHash) {
+        return failTx(I18n.t('v2.sendToken.txFailed'))
+      }
+      isBroadcasting = false
       setHash(txHash)
 
       // trackingTx uses the ordered RPC list (paid linkProvider first) via
@@ -515,11 +550,15 @@ export default function useWithdrawFlow ({
       // withdrawal went through. Either way the hash stays on screen, so the
       // user can still open the explorer and see what became of it.
       if (err?.message === TX_TRACK_REVERTED || err?.message === TX_SEND_FAILED) {
-        return fail(I18n.t('v2.sendToken.txFailed'))
+        return failTx(I18n.t('v2.sendToken.txFailed'))
       }
-      fail(formatWeb3Error(err, I18n.t('GlobalError.somethingWrongErr')))
+      const message = formatWeb3Error(err, I18n.t('GlobalError.somethingWrongErr'))
+      if (isBroadcasting) {
+        return failTx(message)
+      }
+      fail(message)
     }
   }, [market, asset, walletAddress, chainId, onResult, nfcProxy, isCancelled, executePsmExit])
 
-  return { step, hash, error, execute, reset }
+  return { step, hash, error, showProtocolLink, execute, reset }
 }

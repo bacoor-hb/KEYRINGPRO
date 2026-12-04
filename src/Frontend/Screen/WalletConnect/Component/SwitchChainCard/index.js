@@ -5,7 +5,7 @@ import { formatDate } from 'common/function'
 import ReduxService from 'common/redux'
 import StorageReduxAction from 'controller/Redux/actions/storageAction'
 import { switchToNewChainV2, removeCallRequest, getChainNameByChain } from 'common/chain'
-import { getConnectorV2, redirectBackToDapp } from 'common/walletconnect'
+import { isWcRequestAnswerable, redirectBackToDapp, respondWcRequest } from 'common/walletconnect'
 import BaseAPI from 'controller/API/BaseAPI'
 import { LIST_DEFAULT_CHAIN_ID } from 'common/constants/chain'
 import I18n from 'assets/Lang'
@@ -72,9 +72,19 @@ const SwitchChainCard = (props) => {
     _this?.closeDrawer()
   }
 
-  const onAdd = () => {
+  const onAdd = async () => {
     if (isPressingAdd || !isSupportable || !address) return
     setIsPressingAdd(true)
+
+    // The dApp no longer waits for an expired request: drop it instead of switching.
+    const isAnswerable = await isWcRequestAnswerable(item)
+    if (!isAnswerable) {
+      setIsPressingAdd(false)
+      showAlert(I18n.t('NFC.userCancel'), '', { type: true, timeout: 4000 })
+      removeCallRequest(accountIndex, item)
+      _this?.closeDrawer()
+      return
+    }
 
     // Add the network to the wallet: active list + blockchain info (if missing).
     const nextActive = [...(activeEvmChainIds || []).map(Number)]
@@ -102,9 +112,14 @@ const SwitchChainCard = (props) => {
     const selectedNetworkObj = { [targetChainId]: 1 }
 
     const callbackOnDone = async () => {
-      const wcWeb3Wallet = await getConnectorV2()
       const response = { id: item.id, result: '', jsonrpc: '2.0' }
-      await wcWeb3Wallet.respondSessionRequest({ topic: walletConnectInfo.topic, response })
+      const isSent = await respondWcRequest(walletConnectInfo.topic, response)
+      // The dApp still waits (no network…): keep the request so the user can try again.
+      if (!isSent) {
+        setIsPressingAdd(false)
+        showAlert(I18n.t('GlobalError.somethingWrongErr'), '', { type: true, timeout: 4000 })
+        return
+      }
       removeCallRequest(accountIndex, item)
       _this?.closeDrawer()
       if (walletConnectInfo.isFromDeepLink) {

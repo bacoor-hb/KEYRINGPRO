@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Niewystarczające środki',
       exceedsSafeMax: 'Ta kwota naraziłaby Twoją pożyczkę na ryzyko likwidacji',
       psmInsufficientLiquidity: 'Obecnie brakuje płynności. Spróbuj mniejszej kwoty lub wróć później.',
+      unableToRetrieveInfo: 'Nie udało się pobrać informacji. Przejdź bezpośrednio na stronę internetową, aby je zweryfikować i kontynuować. {url}',
       hasDebtWarning: 'Ta pozycja stanowi zabezpieczenie pożyczki. Wypłata obniża współczynnik zdrowia i może doprowadzić do likwidacji.',
       nothingToWithdraw: 'Nie ma nic do wypłacenia z tej pozycji',
       invalidAmount: 'Wprowadź prawidłową kwotę',

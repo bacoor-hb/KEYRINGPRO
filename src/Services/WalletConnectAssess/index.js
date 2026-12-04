@@ -71,7 +71,7 @@ const getAgentLanguage = () => {
 export const assessUrlByAI = async (url, isMarkOfficial = false) => {
   const agent = new WebsiteTrustKeyringAgent({
     llm: {
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       apiKey: Keys.secureFor('AGENT_CORE_GEMINI_API_KEY')
     },
     secretKey: Keys.secureFor('AGENT_CORE_SECRET_KEY'),

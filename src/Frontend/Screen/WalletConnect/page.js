@@ -93,7 +93,7 @@ const WalletConnectPage = ({ _this, func }) => {
 
       <TitleScreen title={I18n.t('Initial.WalletConnectPay.wc')} />
 
-      <ScrollView contentContainerStyle={styles.listContainer}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContainer}>
         {connections.length ? connections.map(renderConnectionItem) : renderEmpty()}
       </ScrollView>
 

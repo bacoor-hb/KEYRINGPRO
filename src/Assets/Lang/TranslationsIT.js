@@ -78,6 +78,7 @@ export default {
       insufficientBalance: 'Saldo insufficiente',
       exceedsSafeMax: 'Questo importo esporrebbe il tuo prestito al rischio di liquidazione',
       psmInsufficientLiquidity: 'Al momento la liquidità non è sufficiente. Prova con un importo minore o riprova più tardi.',
+      unableToRetrieveInfo: 'Impossibile recuperare le informazioni. Visita direttamente il sito web per verificarle e continuare. {url}',
       hasDebtWarning: 'Questa posizione è collaterale di un prestito. Il prelievo riduce il tuo health factor e può portare alla liquidazione.',
       nothingToWithdraw: 'Non c’è nulla da prelevare da questa posizione',
       invalidAmount: 'Inserisci un importo valido',

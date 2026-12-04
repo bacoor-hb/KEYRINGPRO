@@ -13,6 +13,27 @@ let vaultEncryptionKey = null
 
 const derive = (password, salt) => derivePbkdf2(password, salt)
 
+/**
+ * Overwrite a key buffer with zeros, so its bytes do not stay in RAM until GC.
+ * @param {Buffer|null} key
+ */
+const wipeKey = (key) => {
+  if (key && typeof key.fill === 'function') {
+    key.fill(0)
+  }
+}
+
+/**
+ * Set the in-RAM vault key, wiping the one it replaces.
+ * @param {Buffer|null} key
+ */
+const setVaultKey = (key) => {
+  if (vaultEncryptionKey && vaultEncryptionKey !== key) {
+    wipeKey(vaultEncryptionKey)
+  }
+  vaultEncryptionKey = key
+}
+
 const encryptWithKey = (plaintext, key) => {
   const { iv, tag, ciphertext } = encryptAesGcm(plaintext, key)
   return {
@@ -44,8 +65,11 @@ export const hasPassword = () => {
 
 export const isUnlocked = () => !!vaultEncryptionKey
 
+/**
+ * Lock the vault: wipe the in-RAM key and drop it.
+ */
 export const clearVault = () => {
-  vaultEncryptionKey = null
+  setVaultKey(null)
 }
 
 // Full wipe for the reset/factory-reset flow: drop the RAM key and remove the
@@ -144,7 +168,7 @@ export const setPasswordFirstTime = async (password) => {
   storeDataToSecureStorage(KEYSTORE.VAULT_SALT, salt.toString('base64'))
   storeDataToSecureStorage(KEYSTORE.VAULT_VERIFY, verify)
 
-  vaultEncryptionKey = key
+  setVaultKey(key)
 
   migratePlaintextEntries()
   return true
@@ -160,14 +184,20 @@ export const submitPassword = async (password) => {
   const salt = Buffer.from(saltB64, 'base64')
   const key = await derive(password, salt)
 
+  let isValid = false
   try {
     const dec = decryptWithKey(verify, key)
-    if (dec !== VERIFY_PLAINTEXT) return false
+    isValid = dec === VERIFY_PLAINTEXT
   } catch (error) {
+    isValid = false
+  }
+
+  if (!isValid) {
+    wipeKey(key)
     return false
   }
 
-  vaultEncryptionKey = key
+  setVaultKey(key)
   return true
 }
 
@@ -200,47 +230,67 @@ export const changePassword = async (oldPassword, newPassword) => {
   if (!saltB64 || !verify) return false
 
   const oldKey = await derive(oldPassword, Buffer.from(saltB64, 'base64'))
+  let newKey = null
+  let isCommitted = false
   try {
-    if (decryptWithKey(verify, oldKey) !== VERIFY_PLAINTEXT) return false
-  } catch (error) {
-    return false
-  }
-
-  const newSalt = randomBytes(SALT_LENGTH)
-  const newKey = await derive(newPassword, newSalt)
-
-  // Read the key map only after the last await: from here to the writes below
-  // nothing else can run, so no key saved meanwhile is left out.
-  const { status, value } = readDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS)
-  if (status === SECURE_READ_STATUS.ERROR) return false
-  const oldList = status === SECURE_READ_STATUS.FOUND ? value : {}
-  if (!oldList || typeof oldList !== 'object' || Array.isArray(oldList)) return false
-
-  const newList = {}
-  try {
-    for (const addr of Object.keys(oldList)) {
-      const entry = oldList[addr]
-      if (isEncryptedEntry(entry)) {
-        newList[addr] = encryptWithKey(decryptWithKey(entry, oldKey), newKey)
-      } else if (typeof entry === 'string' && entry) {
-        newList[addr] = encryptWithKey(entry, newKey)
-      } else {
-        newList[addr] = entry
+    try {
+      if (decryptWithKey(verify, oldKey) !== VERIFY_PLAINTEXT) {
+        return false
       }
+    } catch (error) {
+      return false
     }
-  } catch (error) {
-    return false
+
+    const newSalt = randomBytes(SALT_LENGTH)
+    newKey = await derive(newPassword, newSalt)
+
+    // Read the key map only after the last await: from here to the writes below
+    // nothing else can run, so no key saved meanwhile is left out.
+    const { status, value } = readDataFromSecureStorage(KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS)
+    if (status === SECURE_READ_STATUS.ERROR) {
+      return false
+    }
+    const oldList = status === SECURE_READ_STATUS.FOUND ? value : {}
+    if (!oldList || typeof oldList !== 'object' || Array.isArray(oldList)) {
+      return false
+    }
+
+    const newList = {}
+    try {
+      for (const addr of Object.keys(oldList)) {
+        const entry = oldList[addr]
+        if (isEncryptedEntry(entry)) {
+          newList[addr] = encryptWithKey(decryptWithKey(entry, oldKey), newKey)
+        } else if (typeof entry === 'string' && entry) {
+          newList[addr] = encryptWithKey(entry, newKey)
+        } else {
+          newList[addr] = entry
+        }
+      }
+    } catch (error) {
+      return false
+    }
+
+    const saved = writeAllOrRestore([
+      { key: KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, next: newList, previous: oldList },
+      { key: KEYSTORE.VAULT_SALT, next: newSalt.toString('base64'), previous: saltB64 },
+      { key: KEYSTORE.VAULT_VERIFY, next: encryptWithKey(VERIFY_PLAINTEXT, newKey), previous: verify }
+    ])
+    if (!saved) {
+      return false
+    }
+
+    setVaultKey(newKey)
+    isCommitted = true
+    return true
+  } finally {
+    // The derived keys are only needed during the re-key; the committed newKey
+    // becomes the vault key and is wiped later by clearVault / the next set.
+    wipeKey(oldKey)
+    if (!isCommitted) {
+      wipeKey(newKey)
+    }
   }
-
-  const saved = writeAllOrRestore([
-    { key: KEYSTORE.LIST_PRIVATE_KEY_BY_ADDRESS, next: newList, previous: oldList },
-    { key: KEYSTORE.VAULT_SALT, next: newSalt.toString('base64'), previous: saltB64 },
-    { key: KEYSTORE.VAULT_VERIFY, next: encryptWithKey(VERIFY_PLAINTEXT, newKey), previous: verify }
-  ])
-  if (!saved) return false
-
-  vaultEncryptionKey = newKey
-  return true
 }
 
 export const encryptPrivateKey = (plainPk) => {
